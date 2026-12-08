@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><pre id="o"></pre>
+<script src="../js/calc.js"></script>
+<script>
+const c = JT.calc, out = [];
+let fail = 0;
+function eq(name, got, exp) {
+  const ok = typeof exp === 'number' ? Math.abs(got - exp) < 1e-9 : got === exp;
+  if (!ok) fail++;
+  out.push((ok ? 'OK   ' : 'FAIL ') + name + ' -> ' + got + (ok ? '' : ' (attendu ' + exp + ')'));
+}
+// Long 100 -> stop 99, TP 103
+const L = { id: 'a', d: '2025-01-06', h: '09:00', en: 100, st: 99, tp: 103, ex: 103, pt: [] };
+let a = c.analyze(L);
+eq('long sens', a.dir, 1); eq('R au TP', a.rTp, 3); eq('R réalisé TP', a.rReal, 3); eq('res win', a.res, 'win');
+// Short 100 -> stop 101, sortie 99
+a = c.analyze({ en: 100, st: 101, ex: 99, pt: [] });
+eq('short sens', a.dir, -1); eq('short R', a.rReal, 1);
+// SL
+a = c.analyze({ en: 100, st: 99, ex: 99, pt: [] }); eq('SL = -1R', a.rReal, -1); eq('res loss', a.res, 'loss');
+// Zéro
+a = c.analyze({ en: 100, st: 99, ex: 100.004, pt: [] }); eq('zero', a.res, 'zero');
+// Partiel 50% @ +1R, reste sortie en BE (0) => 0.5
+a = c.analyze({ en: 100, st: 99, tp: 103, ex: 100, pt: [{ p: 50, x: 101 }], be: true, bo: 'tp' });
+eq('partiel+BE R', a.rReal, 0.5);
+// TP serait passé : (0.5 + 0.5*3) - 0.5 = 1.5
+eq('R raté', a.be.missed, 1.5); eq('bilan = -raté', a.be.bilan, -1.5);
+// SL aurait été touché : realized 0.5 ; sauvé = 0.5 - (0.5 - 0.5) = 0.5
+a = c.analyze({ en: 100, st: 99, tp: 103, ex: 100, pt: [{ p: 50, x: 101 }], be: true, bo: 'sl' });
+eq('R sauvé', a.be.saved, 0.5);
+// BE simple sans partiel, SL aurait été touché : sauvé = 0 - (0 - 1) = 1
+a = c.analyze({ en: 100, st: 99, ex: 100, pt: [], be: true, bo: 'sl' }); eq('R sauvé BE simple', a.be.saved, 1);
+// À vérifier exclu
+a = c.analyze({ en: 100, st: 99, ex: 100, pt: [], be: true, bo: 'v' }); eq('à vérifier non compté', a.be.counted, false);
+// TP serait passé sans TP : exclu
+a = c.analyze({ en: 100, st: 99, ex: 100, pt: [], be: true, bo: 'tp' }); eq('tp sans TP non compté', a.be.counted, false);
+// Clôturé par partiels 100%
+a = c.analyze({ en: 100, st: 99, pt: [{ p: 60, x: 102 }, { p: 40, x: 101 }] }); eq('clos par partiels', a.closed, true); eq('R partiels', a.rReal, 0.6 * 2 + 0.4 * 1);
+// Ouvert
+a = c.analyze({ en: 100, st: 99, pt: [{ p: 50, x: 101 }] }); eq('ouvert', a.closed, false);
+// Virgule décimale
+eq('num virgule', c.num('1 234,5'), 1234.5);
+// Stats
+const T = [
+  { id: '1', d: '2025-01-06', h: '09:00', en: 100, st: 99, ex: 102, pt: [], pl: true },   // +2
+  { id: '2', d: '2025-01-07', h: '09:00', en: 100, st: 99, ex: 99, pt: [], pl: true },    // -1
+  { id: '3', d: '2025-01-08', h: '09:00', en: 100, st: 99, ex: 98, pt: [], pl: false },   // -2
+  { id: '4', d: '2025-01-09', h: '09:00', en: 100, st: 99, pt: [] },                       // ouvert
+  { id: '5', d: '2025-01-10', h: '09:00', en: 100, st: 99, ex: 103, pt: [] },              // +3
+];
+const s = c.stats(T);
+eq('n clôturés', s.n, 4); eq('ouverts', s.open, 1); eq('total', s.total, 2); eq('winrate', s.wr, 0.5);
+eq('PF', s.pf, 5 / 3); eq('avg', s.avg, 0.5); eq('avgWin', s.avgWin, 2.5); eq('avgLoss', s.avgLoss, -1.5);
+// courbe: 2,1,-1,2 -> pic 2, creux -1 => DD 3
+eq('drawdown', s.dd, 3); eq('best', s.best, 3); eq('worst', s.worst, -2); eq('plan', s.plan, 2 / 3);
+eq('fmtR', c.fmtR(1.236), '+1,24 R'); eq('fmtR neg', c.fmtR(-0.5), '-0,50 R'); eq('fmtR inf', c.fmtR(Infinity), '∞');
+document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
+</script>
