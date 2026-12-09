@@ -42,6 +42,14 @@
       else if (k < 0.92) { t.pt = [{ p: 50, x: px(1) }]; t.ex = r() < 0.5 ? t.tp : t.en; }
       else if (k < 0.96) { t.ex = px(0.4 + r()); }
       else { t.ex = null; }                                         // trade encore ouvert
+      // Potentiel (R max atteint) : toujours >= au R réalisé
+      const an = JT.calc.analyze(t);
+      if (an.closed) {
+        const R2 = (x) => +x.toFixed(2);
+        if (t.be) { t.mfe = R2(Math.max(an.rReal, 0.3 + r() * 3.2)); t.mo = JT.store.motifs[Math.floor(r() * JT.store.motifs.length)]; t.pp = r() < 0.5 ? 'oui' : 'non'; if (r() < 0.6) t.rp = R2(Math.min(t.mfe, 1 + r() * 1.5)); }
+        else if (an.res === 'win') t.mfe = R2(an.rReal + r() * 0.8);
+        else t.mfe = R2(Math.max(an.rReal, r() * 2.2));
+      }
       out.push(t);
     }
     return out;
