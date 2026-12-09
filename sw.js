@@ -1,10 +1,10 @@
 /* Service worker : l'app fonctionne hors ligne.
    Fichiers de l'app : on redemande toujours au réseau (revalidation), le cache ne sert qu'en l'absence de réseau. */
-const CACHE = 'jt-shell-v3';
-const V = '1.1.1';
+const CACHE = 'jt-shell-v4';
+const V = '1.2.0';
 const SHELL = [
   './', 'index.html', 'styles.css?v=' + V, 'config.js',
-  'js/calc.js?v=' + V, 'js/store.js?v=' + V, 'js/sync.js?v=' + V, 'js/demo.js?v=' + V, 'js/app.js?v=' + V,
+  'js/calc.js?v=' + V, 'js/analytics.js?v=' + V, 'js/store.js?v=' + V, 'js/sync.js?v=' + V, 'js/demo.js?v=' + V, 'js/app.js?v=' + V,
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

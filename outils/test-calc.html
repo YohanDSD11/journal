@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><pre id="o"></pre>
 <script src="../js/calc.js"></script>
+<script src="../js/analytics.js"></script>
 <script>
 const c = JT.calc, out = [];
 let fail = 0;
@@ -75,5 +76,47 @@ eq('sim n', sm.n, 3);
 const sx = c.simulate([{ id: 'E', d: '2025-02-07', h: '09:00', en: 100, st: 99, ex: 100, pt: [{ p: 50, x: 101 }], mfe: 2 }], 0.5);
 eq('trade avec vrai partiel exclu', sx.n, 0); eq('exclus comptés', sx.excluded, 1);
 eq('fmtR', c.fmtR(1.236), '+1,24 R'); eq('fmtR neg', c.fmtR(-0.5), '-0,50 R'); eq('fmtR inf', c.fmtR(Infinity), '∞');
+// --- Analytics avancées (Lots 1 + 2) ---
+const an = JT.ana;
+// BE distinction décision vs sortie
+eq('BE pur', c.analyze({ en: 100, st: 99, ex: 100, be: true, bo: 'sl' }).be.outcome, 'be_pure');
+eq('BE partiel', c.analyze({ en: 100, st: 99, ex: 100, pt: [{ p: 50, x: 101 }], be: true, bo: 'sl' }).be.outcome, 'be_partial');
+eq('BE poursuivi TP', c.analyze({ en: 100, st: 99, ex: 103, be: true, bo: 'sl' }).be.outcome, 'continued');
+// Matrice sans biais : gain retournements vs coût sur gagnants
+const M = [
+  { id: '1', d: '2025-03-03', h: '09:00', s: 'XAUUSD', en: 100, st: 99, tp: 103, ex: 100, pt: [], be: true, bo: 'tp', beR: 1, mo: 'Impulsion', mfe: 2.5, c: ['IPA', 'Support'], pl: true }, // 0R mais MFE 2.5 -> +1R à 50%@+2R
+  { id: '2', d: '2025-03-03', h: '09:20', s: 'XAUUSD', en: 100, st: 99, tp: 104, ex: 104, pt: [], mfe: 4, c: ['IPA'], pl: true }, // +4R -> -1R à 50%@+2R
+  { id: '3', d: '2025-03-03', h: '14:30', s: 'EURUSD', en: 100, st: 99, tp: 103, ex: 99, pt: [], mfe: 0.4, c: ['Support'], pl: false }, // -1R
+  { id: '4', d: '2025-03-04', h: '09:00', s: 'XAUUSD', en: 100, st: 99, tp: 103, ex: 99, pt: [], mfe: 0.2, c: ['IPA', 'Support'], pl: false }, // -1R (après perte)
+  { id: '5', d: '2025-03-05', h: '10:00', s: 'XAUUSD', en: 100, st: 99, tp: 103, ex: 103, pt: [], mfe: 3, c: ['IPA', 'Support'], pl: true }, // +3R (après 2 pertes)
+];
+const mat = an.partialMatrix(M);
+const sc50_2 = mat.cells.find((x) => Math.abs(x.f - 0.5) < 1e-9 && x.k === 2);
+eq('matrice n', mat.n, 5);
+eq('gain retournements 50%@2R', sc50_2.gainRev, 1); // #1 gagne +1R
+eq('coût gagnants 50%@2R', sc50_2.costWin, 1.5); // #2 perd 1R (4 -> 3) et #5 perd 0.5R (3 -> 2.5)
+eq('diff nette 50%@2R', sc50_2.diff, -0.5);
+// Période
+eq('période custom', an.filterPeriod(M, { preset: 'custom', from: '2025-03-04', to: '2025-03-05' }).length, 2);
+// Sessions + overnight + tzShift
+const SESS = [{ name: 'Matin', start: '08:00', end: '11:59' }, { name: 'Nuit', start: '22:00', end: '05:59' }];
+eq('session matin', an.sessionOf('09:30', SESS, 0), 'Matin');
+eq('session nuit', an.sessionOf('23:15', SESS, 0), 'Nuit');
+eq('session nuit matin', an.sessionOf('02:00', SESS, 0), 'Nuit');
+eq('session shift -2h', an.sessionOf('09:30', SESS, -2), 'Hors session');
+// Combinaisons LIT
+const cb = an.confCombos(M);
+eq('combo IPA+Support n', cb.exact.find((x) => x.label === 'IPA + Support').n, 3);
+// Comportement (rang du jour & séries)
+const bh = an.behavioral(M);
+eq('3e trade du jour', bh.dailyRank.find((x) => x.label.startsWith('3e')).n, 1);
+eq('reprise <=30min absente', !!bh.sequence.find((x) => x.label.startsWith('Reprise')), false); // #4 est le lendemain
+const M2 = M.concat([{ id: '6', d: '2025-03-04', h: '09:15', s: 'XAUUSD', en: 100, st: 99, ex: 99 }]); // 15 min après #4 (perte)
+eq('reprise <=30min détectée', an.behavioral(M2).sequence.find((x) => x.label.startsWith('Reprise')).n, 1);
+eq('after 2 losses', an.behavioral(M).sequence.find((x) => x.label.startsWith('Après 2+')).n, 1);
+// Prop risk
+const pr = an.propRisk(M);
+eq('max perte suite', pr.maxLoss, 2);
+eq('pertes avant -4% à 1%', pr.risks.find((x) => x.pct === 1).to4, 4);
 document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
 </script>

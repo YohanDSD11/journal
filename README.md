@@ -4,7 +4,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 **Application en ligne :** <https://yohandsd11.github.io/journal/> · installable comme une vraie application (PWA).
 
-> État : **v1.0** stable (étiquette Git `v1.0`) + évolution « Potentiel non réalisé » en ligne. Les évolutions suivantes sont décrites dans la [feuille de route](#feuille-de-route).
+> État : **v1.2.0** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
 
 ---
 
@@ -21,23 +21,23 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 | Vue | Contenu |
 |---|---|
-| **Tableau de bord** | R cumulé, courbe (SVG), 10 indicateurs (taux de réussite, profit factor, R moyen, gain moyen, perte moyenne, drawdown maximal en R, meilleur et pire trade, respect du plan, trades ouverts), calendrier mensuel des R par jour. |
-| **Historique** | Cartes de trades filtrables par actif, résultat (gagnants, perdants, à zéro, ouverts, « BE à vérifier », « BE : R max à renseigner ») et confluences (logique **ET**), avec résumé chiffré de la sélection. Captures agrandissables au clic. Modifier, supprimer (confirmation en deux clics). |
-| **Ajouter un trade** | Date, heure, actif, entrée, stop initial, TP, sortie finale, **clôtures partielles multiples**, BE, confluences, captures, notes, case « conforme à mon plan », section **Potentiel non réalisé**. Aperçu du calcul en direct. |
-| **Analyses** | Tableaux (triables) par confluence, par actif, par jour de la semaine, par heure ; bilan des BE ; **potentiel non réalisé** et **simulateur de clôture partielle** ; comparaisons avec/sans BE, avec/sans partiel, conforme/hors plan. Les lignes de moins de 5 trades sont grisées. |
-| **Configuration** | Synchronisation cloud, actifs, confluences, motifs de BE, sauvegarde/restauration JSON (copier-coller ou fichier), thème, données de démonstration, tout effacer. |
+| **Tableau de bord** | R cumulé, courbe (SVG), 10 indicateurs (taux de réussite, profit factor, R moyen, gain moyen, perte moyenne, drawdown maximal en R, meilleur et pire trade, respect du plan, trades ouverts), **filtre de période**, calendrier mensuel des R par jour. |
+| **Historique** | Cartes de trades filtrables par actif, résultat (gagnants, perdants, à zéro, ouverts, « BE à vérifier », « BE : R max à renseigner ») et confluences (logique **ET**), avec résumé chiffré de la sélection. Distinction claire entre **décision de mise à BE** et **sortie effective à BE**. Captures agrandissables au clic. Modifier, supprimer (confirmation en deux clics). |
+| **Ajouter un trade** | Date, heure, actif, entrée, stop initial, TP, sortie finale, **clôtures partielles multiples**, Break-even (**raison de la mise à BE**, R au moment du BE, issue après BE, commentaire), **R maximum atteint (MFE)** objectif, confluences, captures, notes, case « conforme à mon plan ». Aperçu du calcul en direct. |
+| **Analyses** | 4 onglets (**Synthèse**, **LIT & Marchés**, **BE & Partiels**, **Comportement**) + filtre de période : observations automatiques, progression mensuelle et récente, combinaisons de confluences LIT, sessions/killzones, analyse BE par raison et niveau de R, distribution des retournements MFE, matrice objective des clôtures partielles, détecteur de *tilt*/*overtrading*, séries et calibrage du risque Prop Firm. Les lignes de moins de 5 trades sont grisées. |
+| **Configuration** | Synchronisation cloud, actifs, confluences, **raisons de mise à BE**, **sessions & killzones (+ décalage horaire)**, sauvegarde/restauration JSON (copier-coller ou fichier), thème, données de démonstration, version et mise à jour forcée, tout effacer. |
 
 Actifs par défaut : XAUUSD, NAS100, GER40, DOWJONES, EURUSD, GBPUSD, USDJPY, BTCUSD. Confluences par défaut : Zone d'inducement, IPA, Support, Résistance. Les deux listes sont modifiables.
 
 > « IPA » est le vocabulaire de l'utilisateur : il n'est ni défini ni réinterprété dans l'application.
 
-### Potentiel non réalisé (nouveau)
+### Analyse BE, potentiel objectif & aide à la décision (`v1.2.0`)
 
-Distingue le **résultat réellement encaissé** du **potentiel observé**. Le potentiel n'est **jamais** ajouté au R cumulé, au taux de réussite ni au profit factor.
+Distingue clairement le **résultat réellement encaissé**, la **décision de sécurisation à BE** et le **potentiel maximum observé (MFE)**. Les potentiels et simulations ne sont **jamais** ajoutés au R cumulé, au taux de réussite ni au profit factor.
 
-- Champs : R maximum atteint avant la sortie (MFE), R que l'on aurait pu encaisser, motif du BE (liste modifiable), partiel préférable (oui/non), commentaire d'analyse.
-- Analyses : somme du potentiel au pic (dont trades BE), tableau « jusqu'où le prix est-il allé ? » (seuils +1 R à +5 R, avec ceux finis à 0 R ou moins), **simulateur** « et si j'avais clôturé X % à +k R ? ».
-- Limites du simulateur : le reste de la position est supposé finir comme le trade réel ; les trades ayant déjà un vrai partiel sont exclus ; sous 30 trades, l'application avertit que l'échantillon est trop faible.
+- **BE sans ambiguïté** : sépare la *raison de la mise à BE* (+ R auquel le BE a été posé) de la *sortie effective* (sorti à 0 R pur, partiel + reste à BE, ou poursuivi au TP/autre).
+- **Analyse objective des clôtures partielles (sans biais rétrospectif)** : aucun champ subjectif (« aurais-je dû prendre un partiel ? »). L'application mesure les pics (MFE) sur *tous* les trades comparables et décompose chaque scénario `(25–75 % × +1 à +4 R)` en **R sécurisé sur retournements vs R cédé sur les gagnants**, avec alertes de taille d'échantillon (`< 15`, `15–29`, `≥ 30`) et détection de concentration sur 1–2 trades.
+- **Aide à la décision automatique** : combinaisons de confluences LIT, sessions/killzones avec décalage horaire, progression mensuelle et sur les 20 derniers trades, détecteur automatique de *tilt*/*overtrading* (rang du jour, après séries de pertes, reprise ≤ 30 min, après gros gain), séries & calibrage du % de risque Prop Firm, et observations chiffrées automatiques.
 
 ### Application installable et synchronisée
 
@@ -99,7 +99,7 @@ flowchart LR
 
 | Où | Quoi |
 |---|---|
-| `localStorage` clé `jt:v2` | Trades, actifs, confluences, motifs (l'ancienne clé `jt:v1` est migrée). |
+| `localStorage` clé `jt:v2` | Trades, actifs, confluences, raisons de BE, sessions (l'ancienne clé `jt:v1` est migrée). |
 | `localStorage` clé `jt:set` | Réglages de l'appareil : thème, connexion Supabase, session, file de suppressions d'images. |
 | IndexedDB `jt-img` | Captures en JPEG réduit à 1600 px (cache local). |
 | Supabase table `items` | Une ligne par trade (`kind = 'trade'`) + une ligne de configuration (`kind = 'config'`). |
@@ -114,12 +114,12 @@ flowchart LR
 | `s` | Actif |
 | `en`, `st`, `tp`, `ex` | Entrée, stop initial, TP, sortie finale |
 | `pt` | Clôtures partielles `[{ p: % de la position, x: prix }]` |
-| `be`, `bo` | BE oui/non ; après le BE : `v` à vérifier, `tp` TP serait passé, `sl` SL aurait été touché, `i` indéterminé |
+| `be`, `bo`, `beR`, `mo`, `an` | BE oui/non ; après le BE (`v` / `tp` / `sl` / `i`) ; R de pose du BE ; raison de mise à BE ; commentaire |
 | `c` | Confluences |
 | `pl` | Conforme au plan (`true`, `false` ou `null`) |
 | `im` | Identifiants des captures |
 | `nt` | Notes |
-| `mfe`, `rp`, `mo`, `pp`, `an` | Potentiel : R max atteint, R encaissable estimé, motif du BE, partiel préférable (`oui`/`non`), analyse |
+| `mfe` | Potentiel objectif : R maximum atteint avant la sortie |
 | `demo`, `ua` | Trade de démonstration ; date de dernière modification (ms) |
 
 ### Synchronisation
@@ -162,7 +162,8 @@ journal-trading/
 ├── supabase-setup.sql      Table, droits, règles de sécurité, bucket
 ├── icons/                  Icônes de l'application
 ├── js/
-│   ├── calc.js             Moteur de calcul (R, statistiques, BE, potentiel, simulateur)
+│   ├── calc.js             Moteur de calcul (R, statistiques, BE, potentiel)
+│   ├── analytics.js        Analyses avancées (matrice partiels, tilt, LIT, sessions, risque, constats)
 │   ├── store.js            Données locales, migration, images
 │   ├── sync.js             Authentification et synchronisation Supabase
 │   ├── demo.js             Données de démonstration
@@ -189,13 +190,13 @@ Détail dans [`docs/audit-evolutions.md`](docs/audit-evolutions.md).
 
 | # | Évolution | Statut |
 |---|---|---|
-| 1 | R manqués et potentiel non réalisé (MFE, motifs, simulateur de partiels) | ✅ En ligne |
+| 1 | R manqués, refonte BE, analyseur objectif de partiels, progression, tilt, LIT, sessions, risque prop firm et constats auto (`v1.2.0`) | ✅ En ligne |
 | 2 | Import de l'historique MT5 par fichier (sans programme dans le terminal) | 💡 À étudier (demande un export d'historique réel) |
 | 3 | Synchronisation automatique MT5 (EA MQL5 → Supabase) | ⛔ **Suspendue** : voir [`docs/conformite-traderscale.md`](docs/conformite-traderscale.md) |
 | 4 | Prix en temps réel via le broker (même EA) | ⛔ **Suspendue** pour la même raison |
 | 5 | Prix en temps réel via un fournisseur externe (affichage seul, sans lien avec le compte) | 💡 Possible, prix différents de ceux du broker |
 
-Autres pistes : multi-comptes et règles de prop firm, analyses avancées (sessions et killzones, séries, MAE/MFE), export CSV/PDF, import broker.
+Autres pistes : multi-comptes, tags d'erreurs/émotions, note A+/B/C, MAE, revue hebdomadaire, export CSV/PDF.
 
 ## Limites connues
 

@@ -46,7 +46,7 @@
       const an = JT.calc.analyze(t);
       if (an.closed) {
         const R2 = (x) => +x.toFixed(2);
-        if (t.be) { t.mfe = R2(Math.max(an.rReal, 0.3 + r() * 3.2)); t.mo = JT.store.motifs[Math.floor(r() * JT.store.motifs.length)]; t.pp = r() < 0.5 ? 'oui' : 'non'; if (r() < 0.6) t.rp = R2(Math.min(t.mfe, 1 + r() * 1.5)); }
+        if (t.be) { t.mfe = R2(Math.max(an.rReal, 0.4 + r() * 3.1)); t.beR = R2(Math.min(t.mfe, 0.5 + r() * 1.3)); t.mo = JT.store.motifs[Math.floor(r() * JT.store.motifs.length)]; }
         else if (an.res === 'win') t.mfe = R2(an.rReal + r() * 0.8);
         else t.mfe = R2(Math.max(an.rReal, r() * 2.2));
       }

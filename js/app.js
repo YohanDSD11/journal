@@ -1,16 +1,17 @@
 ﻿/* Interface : 5 vues (Tableau de bord, Historique, Ajouter, Analyses, Configuration) */
 (function () {
   const JT = window.JT;
-  const { calc, store, sync } = JT;
+  const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.1.1';
+  const APP_VERSION = '1.2.0';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
   const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
   const BO = { v: 'À vérifier', tp: 'TP serait passé', sl: 'SL initial aurait été touché', i: 'Indéterminé' };
+  const PRESETS = [['all', 'Tout'], ['month', 'Ce mois'], ['30d', '30 j'], ['90d', '90 j'], ['ytd', 'Année'], ['custom', 'Perso']];
 
   const ico = (p) => '<svg viewBox="0 0 24 24">' + p + '</svg>';
   const VIEWS = [
@@ -20,14 +21,24 @@
     { id: 'ana', label: 'Analyses', tab: 'Analyses', script: 'Ce qui fonctionne', icon: ico('<path d="M5 20V11M11 20V4M17 20v-6M2 20h20"/>') },
     { id: 'cfg', label: 'Configuration', tab: 'Réglages', script: 'Mon espace', icon: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>') },
   ];
+  const ANA_TABS = [
+    ['syn', 'Synthèse'],
+    ['lit', 'LIT & Marchés'],
+    ['be', 'BE & Partiels'],
+    ['beh', 'Comportement'],
+    ['all', 'Tout'],
+  ];
 
   const today = new Date();
   const ui = {
     view: 'dash',
     cal: { y: today.getFullYear(), m: today.getMonth() },
+    period: { preset: 'all', from: '', to: '' },
+    anaTab: 'syn',
+    simOpt: { asset: '', minRR: 0, focusFrac: 0.5 },
     filt: { s: '', res: '', c: [] },
-    sort: { conf: { k: 'total', d: -1 }, asset: { k: 'total', d: -1 } },
-    draft: null, newImgs: [], errors: [], flash: null, cfgMsg: null, authMsg: null, sim: 0.5,
+    sort: { conf: { k: 'total', d: -1 }, combo: { k: 'total', d: -1 }, asset: { k: 'total', d: -1 } },
+    draft: null, newImgs: [], errors: [], flash: null, cfgMsg: null, authMsg: null,
   };
 
   /* ---------- Outils ---------- */
@@ -42,10 +53,20 @@
     return '<span class="res ' + a.res + '">' + fmtR(a.rReal) + '</span>';
   };
 
+  function periodBar(totalCount, scopedCount) {
+    const p = ui.period;
+    return '<div class="pbar"><div class="chips">' +
+      PRESETS.map(([id, l]) => '<button class="chip' + (p.preset === id ? ' on' : '') + '" data-a="period" data-p="' + id + '">' + l + '</button>').join('') +
+      '</div>' +
+      (p.preset === 'custom' ? '<div class="row r2" style="margin-top:10px"><div class="field" style="margin:0"><label class="f">Du</label><input type="date" data-pdate="from" value="' + esc(p.from) + '"></div><div class="field" style="margin:0"><label class="f">Au</label><input type="date" data-pdate="to" value="' + esc(p.to) + '"></div></div>' : '') +
+      (p.preset !== 'all' ? '<div class="hint" style="margin-top:6px">Période sélectionnée : ' + scopedCount + ' trade' + (scopedCount > 1 ? 's' : '') + ' sur ' + totalCount + '.</div>' : '') +
+      '</div>';
+  }
+
   /* ---------- Tableau de bord ---------- */
   function curveSvg(curve) {
     const W = 600, H = 190, L = 40, R = 10, T = 12, B = 22;
-    if (!curve.length) return '<div class="empty muted">Aucun trade clôturé pour le moment.</div>';
+    if (!curve.length) return '<div class="empty muted">Aucun trade clôturé sur cette période.</div>';
     const vals = [0].concat(curve.map((c) => c.cum));
     let mn = Math.min(...vals), mx = Math.max(...vals);
     if (mx - mn < 1) { mx += 0.5; mn -= 0.5; }
@@ -89,9 +110,11 @@
 
   function vDash() {
     if (!store.trades.length) return emptyState();
-    const s = calc.stats(store.trades);
+    const scoped = ana.filterPeriod(store.trades, ui.period);
+    const s = calc.stats(scoped);
     const kpi = (k, v, c, sub) => '<div class="kpi"><div class="k">' + k + '</div><div class="v ' + (c || '') + '">' + v + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '') + '</div>';
-    return '<div class="card hero"><div><div class="k muted" style="font-family:var(--f-title);letter-spacing:.12em;text-transform:uppercase;font-size:12px">R cumulé</div>' +
+    return '<div class="card" style="padding:14px 18px">' + periodBar(store.trades.length, scoped.length) + '</div>' +
+      '<div class="card hero"><div><div class="k muted" style="font-family:var(--f-title);letter-spacing:.12em;text-transform:uppercase;font-size:12px">R cumulé</div>' +
       '<div class="big-r ' + cls(s.total) + '">' + fmtR(s.total) + '</div><div class="hint">' + s.n + ' trade' + (s.n > 1 ? 's' : '') + ' clôturé' + (s.n > 1 ? 's' : '') + '</div></div>' +
       '<div>' + curveSvg(s.curve) + '</div></div>' +
       '<div class="grid g5" style="margin-bottom:18px">' +
@@ -134,23 +157,21 @@
     const a = analyze(t);
     const pt = (t.pt || []).map((q) => (num(q.p) || 0) + ' % à ' + fmtPrice(q.x) + (a.valid ? ' (' + fmtR(calc.rOf(t, q.x)) + ')' : '')).join(' · ');
     let be = '';
-    if (t.be) {
+    if (t.be && a.be) {
       const bo = t.bo || 'v';
+      const issue = a.be.outcome === 'be_pure' ? 'sorti à 0 R' : a.be.outcome === 'be_partial' ? 'reste sorti à 0 R' : a.be.outcome === 'continued' ? 'poursuivi après BE' : 'ouvert';
       let extra = '';
-      if (a.be && a.be.counted) extra = bo === 'tp' ? ' · <span class="loss">R raté ' + fmtR(a.be.missed, false) + '</span>' : ' · <span class="gain">R sauvé ' + fmtR(a.be.saved) + '</span>';
+      if (a.be.counted) extra = bo === 'tp' ? ' · <span class="loss">R raté ' + fmtR(a.be.missed, false) + '</span>' : ' · <span class="gain">R sauvé ' + fmtR(a.be.saved) + '</span>';
       else if (bo === 'tp' && a.closed) extra = ' · <span class="loss">TP manquant : calcul impossible</span>';
-      be = '<div class="note"><b>BE</b> — après le BE : ' + BO[bo] + extra + '</div>';
+      be = '<div class="note"><b>SL mis à BE</b>' + (a.beR !== null ? ' à <b>' + fmtR(a.beR) + '</b>' : '') + ' (' + issue + ') — après le BE : ' + BO[bo] + extra + '</div>';
+      if (t.mo || t.an) {
+        be += '<div class="note">' + (t.mo ? '<b>Raison de la mise à BE</b> : ' + esc(t.mo) : '') + (t.an ? (t.mo ? ' · ' : '') + esc(t.an) : '') + '</div>';
+      }
     }
     let pot = '';
     if (a.valid && a.mfe !== null) {
       pot = '<div class="note pot"><b>Potentiel</b> (non réalisé, pas une perte) — pic <b>' + fmtR(a.mfe) + '</b>' +
-        (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') +
-        (a.rp !== null ? ' · encaissable estimé ' + fmtR(a.rp) : '') + '</div>';
-    }
-    if (t.be && (t.mo || t.pp || t.an)) {
-      pot += '<div class="note">' + (t.mo ? '<b>Motif du BE</b> : ' + esc(t.mo) : '') +
-        (t.pp === 'oui' ? ' · un partiel aurait été préférable' : t.pp === 'non' ? ' · pas de partiel nécessaire' : '') +
-        (t.an ? '<br>' + esc(t.an) : '') + '</div>';
+        (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') + '</div>';
     }
     return '<div class="trade"><div class="trade-h"><div><div class="t1">' + esc(t.s || '?') + ' <span class="tag">' + (a.valid ? (a.dir > 0 ? 'LONG' : 'SHORT') : '?') + '</span>' + (t.demo ? ' <span class="tag">démo</span>' : '') + '</div>' +
       '<div class="t2">' + fmtDate(t.d) + (t.h ? ' · ' + esc(t.h) : '') + '</div></div>' + resBadge(a) + '</div>' +
@@ -186,11 +207,11 @@
     const d = new Date();
     if (t) {
       const s = (v) => (v === null || v === undefined ? '' : String(v));
-      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, bo: t.bo || 'v', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', mfe: s(t.mfe), rp: s(t.rp), mo: t.mo || '', pp: t.pp || '', an: t.an || '', _orig: t };
+      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, bo: t.bo || 'v', beR: s(t.beR), mo: t.mo || '', an: t.an || '', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', mfe: s(t.mfe), _orig: t };
     }
-    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, bo: 'v', c: [], pl: '', im: [], nt: '', mfe: '', rp: '', mo: '', pp: '', an: '' };
+    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, bo: 'v', beR: '', mo: '', an: '', c: [], pl: '', im: [], nt: '', mfe: '' };
   }
-  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, bo: d.bo, pt: d.pt, mfe: d.mfe, rp: d.rp });
+  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, bo: d.bo, beR: d.beR, pt: d.pt, mfe: d.mfe });
 
   function previewHtml() {
     const d = ui.draft, a = analyze(draftTrade(d));
@@ -223,15 +244,15 @@
         '<div><label class="f">Prix</label><input type="text" inputmode="decimal" data-pt="' + i + '" data-k="x" value="' + esc(q.x) + '"></div>' +
         '<button class="btn ghost sm" style="min-height:44px" data-a="rm-pt" data-i="' + i + '" aria-label="Retirer">✕</button></div>').join('') : '<div class="hint" style="margin-bottom:8px">Aucun partiel. Le reste de la position sort au prix de sortie finale.</div>') +
       '<button class="btn ghost sm" data-a="add-pt">+ Ajouter un partiel</button>' +
-      '<h3 class="h3" style="margin-top:22px">Break-even</h3>' +
-      '<label class="chip' + (d.be ? ' on' : '') + '" style="cursor:pointer"><input type="checkbox" data-f="be" ' + (d.be ? 'checked' : '') + ' style="display:none">Stop passé à BE sur ce trade</label>' +
-      (d.be ? '<div class="field" style="margin-top:12px"><label class="f">Après le BE, qu\'aurait fait le prix ?</label><select data-f="bo">' + Object.keys(BO).map((k) => '<option value="' + k + '"' + (d.bo === k ? ' selected' : '') + '>' + BO[k] + '</option>').join('') + '</select>' +
-        '<div class="hint">« TP serait passé » exige un TP. « SL initial aurait été touché » mesure le R sauvé. Les cas « À vérifier » et « Indéterminé » sont exclus du bilan.</div></div>' : '') +
-      '<h3 class="h3" style="margin-top:22px">Potentiel non réalisé</h3><div class="hint" style="margin-bottom:10px">Facultatif. Sert aux statistiques de gestion (partiels, BE). Jamais compté dans ton R réel.</div>' +
-      '<div class="row r2">' + inp('mfe', 'R maximum atteint avant la sortie', 'ex. 3') + (d.be ? inp('rp', 'R que j\'aurais pu encaisser', 'ex. 2') : '') + '</div>' +
-      (d.be ? '<div class="row r2"><div class="field"><label class="f">Motif de la sortie en BE</label><select data-f="mo"><option value="">Non renseigné</option>' + motifs.map((m) => '<option' + (d.mo === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
-        '<div class="field"><label class="f">Un partiel aurait-il été préférable ?</label><select data-f="pp"><option value=""' + (d.pp === '' ? ' selected' : '') + '>Non renseigné</option><option value="oui"' + (d.pp === 'oui' ? ' selected' : '') + '>Oui</option><option value="non"' + (d.pp === 'non' ? ' selected' : '') + '>Non</option></select></div></div>' +
-        '<div class="field"><label class="f">Commentaire / analyse du BE</label><textarea data-f="an" placeholder="Pourquoi ce BE ? Qu\'aurais-tu pu faire ?">' + esc(d.an) + '</textarea></div>' : '') +
+      '<h3 class="h3" style="margin-top:22px">Break-even (décision de sécurisation)</h3>' +
+      '<label class="chip' + (d.be ? ' on' : '') + '" style="cursor:pointer"><input type="checkbox" data-f="be" ' + (d.be ? 'checked' : '') + ' style="display:none">SL déplacé à BE sur ce trade</label>' +
+      (d.be ? '<div class="row r2" style="margin-top:12px"><div class="field"><label class="f">Raison de la mise à BE</label><select data-f="mo"><option value="">Non renseignée</option>' + motifs.map((m) => '<option' + (d.mo === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
+        inp('beR', 'À quel R as-tu mis à BE ? (facultatif)', 'ex. 1,5') + '</div>' +
+        '<div class="field"><label class="f">Après le BE, qu\'aurait fait le prix ?</label><select data-f="bo">' + Object.keys(BO).map((k) => '<option value="' + k + '"' + (d.bo === k ? ' selected' : '') + '>' + BO[k] + '</option>').join('') + '</select>' +
+        '<div class="hint">« TP serait passé » exige un TP. « SL initial aurait été touché » mesure le R sauvé. Les cas « À vérifier » et « Indéterminé » sont exclus du bilan.</div></div>' +
+        '<div class="field"><label class="f">Commentaire sur la mise à BE (facultatif)</label><textarea data-f="an" placeholder="Contexte de la sécurisation…">' + esc(d.an) + '</textarea></div>' : '') +
+      '<h3 class="h3" style="margin-top:22px">Potentiel maximum observé</h3><div class="hint" style="margin-bottom:10px">Mesure objective sur le graphique : sert à l\'analyse des retournements et des partiels. Jamais compté dans ton R réel.</div>' +
+      '<div class="row r2">' + inp('mfe', 'R maximum atteint avant la sortie (MFE)', 'ex. 3') + '</div>' +
       '<h3 class="h3" style="margin-top:22px">Confluences</h3><div class="chips">' + (confs.length ? confs.map((c) => '<button type="button" class="chip' + (d.c.includes(c) ? ' on' : '') + '" data-a="toggle-conf" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') : '<span class="hint">Ajoute des confluences dans Configuration.</span>') + '</div>' +
       '<div class="row r2" style="margin-top:22px"><div class="field"><label class="f">Conforme à mon plan ?</label><select data-f="pl"><option value=""' + (d.pl === '' ? ' selected' : '') + '>Non renseigné</option><option value="oui"' + (d.pl === 'oui' ? ' selected' : '') + '>Oui, conforme</option><option value="non"' + (d.pl === 'non' ? ' selected' : '') + '>Non, hors plan</option></select></div></div>' +
       '<h3 class="h3">Captures d\'écran</h3><label class="btn ghost sm" style="display:inline-flex;align-items:center;cursor:pointer">+ Ajouter des captures<input type="file" id="fileIn" accept="image/*" multiple style="display:none"></label>' +
@@ -254,21 +275,21 @@
     if (en !== null && st !== null && en !== st && tp !== null && (tp - en) * (en > st ? 1 : -1) <= 0) e.push('Le TP doit se trouver du côté du profit (au-dessus de l\'entrée pour un long, en dessous pour un short).');
     let sum = 0;
     d.pt.forEach((q, i) => {
-      const empty = q.p.trim() === '' && q.x.trim() === '';
-      if (empty) return;
+      if (q.p.trim() === '' && q.x.trim() === '') return;
       const p = num(q.p), x = num(q.x);
       if (p === null || x === null || p <= 0 || p > 100) e.push('Partiel ' + (i + 1) + ' : indique un % entre 0 et 100 et un prix.');
       else sum += p;
     });
     if (sum > 100 + 1e-9) e.push('Les partiels dépassent 100 % de la position.');
     if (d.be && d.bo === 'tp' && tp === null) e.push('Le TP est obligatoire quand « TP serait passé » est choisi.');
-    const mfe = num(d.mfe), rp = num(d.rp);
+    const mfe = num(d.mfe), beR = num(d.beR);
     if (d.mfe.trim() !== '' && mfe === null) e.push('R maximum atteint invalide.');
     if (mfe !== null && mfe < 0) e.push('Le R maximum atteint ne peut pas être négatif (0 = le prix n\'est jamais allé en ta faveur).');
-    if (d.be && d.rp.trim() !== '' && rp === null) e.push('R encaissable invalide.');
+    if (d.be && d.beR.trim() !== '' && beR === null) e.push('R au moment de la mise à BE invalide.');
+    if (d.be && beR !== null && beR < 0) e.push('Le R au moment de la mise à BE ne peut pas être négatif.');
+    if (d.be && beR !== null && mfe !== null && mfe >= 0 && beR > mfe + EPS) e.push('Le R au moment de la mise à BE (' + fmt(beR) + ') ne peut pas dépasser le R maximum atteint (' + fmt(mfe) + ').');
     const an = analyze(draftTrade(d));
     if (mfe !== null && mfe >= 0 && an.valid && an.closed && mfe < an.rReal - EPS) e.push('Le R maximum atteint (' + fmt(mfe) + ') ne peut pas être inférieur au R réalisé (' + fmt(an.rReal) + ').');
-    if (d.be && rp !== null && mfe !== null && rp > mfe + 1e-9) e.push('Le R encaissable ne peut pas dépasser le R maximum atteint.');
     return e;
   }
 
@@ -279,9 +300,10 @@
     const t = {
       id: d.id || store.uid(), d: d.d, h: d.h, s: d.s, en: num(d.en), st: num(d.st), tp: num(d.tp), ex: num(d.ex),
       pt: d.pt.filter((q) => num(q.p) !== null && num(q.x) !== null).map((q) => ({ p: num(q.p), x: num(q.x) })),
-      be: d.be, bo: d.be ? d.bo : null, c: d.c.slice(), pl: d.pl === 'oui' ? true : d.pl === 'non' ? false : null,
+      be: d.be, bo: d.be ? d.bo : null, beR: d.be ? num(d.beR) : null, mo: d.be ? d.mo : '', an: d.be ? d.an.trim() : '',
+      c: d.c.slice(), pl: d.pl === 'oui' ? true : d.pl === 'non' ? false : null,
       im: d.im.slice(), nt: d.nt.trim(), demo: d._orig ? !!d._orig.demo : false,
-      mfe: num(d.mfe), rp: d.be ? num(d.rp) : null, mo: d.be ? d.mo : '', pp: d.be ? d.pp : '', an: d.be ? d.an.trim() : '',
+      mfe: num(d.mfe),
     };
     if (d._orig) (d._orig.im || []).filter((id) => !t.im.includes(id)).forEach((id) => store.img.remove(id));
     store.saveTrade(t);
@@ -297,10 +319,9 @@
   }
 
   /* ---------- Analyses ---------- */
-  function rowOf(label, list) {
-    const s = calc.stats(list);
-    return { label, n: s.n, wr: s.wr, total: s.total, avg: s.avg, pf: s.pf };
-  }
+  const rowOf = (label, list) => ana.rowStats(label, list);
+  const fmtPf = (pf) => (pf === null ? '—' : pf === Infinity ? '∞' : fmt(pf));
+
   function tbl(id, rows, firstCol, sortable) {
     const cols = [['n', 'Trades'], ['wr', 'Réussite'], ['total', 'R total'], ['avg', 'R moyen'], ['pf', 'PF']];
     if (sortable) {
@@ -311,76 +332,187 @@
     const arrow = (k) => (sortable && ui.sort[id].k === k ? (ui.sort[id].d > 0 ? ' ▲' : ' ▼') : '');
     const th = (k, l) => '<th' + (sortable ? ' class="sort" data-a="sort" data-t="' + id + '" data-k="' + k + '"' : '') + '>' + l + arrow(k) + '</th>';
     return '<div class="tbl-wrap"><table><thead><tr>' + th('label', firstCol) + cols.map((c) => th(c[0], c[1])).join('') + '</tr></thead><tbody>' +
-      (rows.length ? rows.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + (r.n ? fmtR(r.total) : '—') + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + (r.pf === null ? '—' : r.pf === Infinity ? '∞' : fmt(r.pf)) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div>';
+      (rows.length ? rows.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + (r.n ? fmtR(r.total) : '—') + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div>';
   }
 
-  /* Potentiel non réalisé : jamais mélangé au R réel */
-  function potentialCard(all) {
-    const p = calc.potential(all);
-    const closedN = all.filter((t) => analyze(t).closed).length;
-    const beMissing = all.filter((t) => { const a = analyze(t); return a.closed && t.be && a.mfe === null; }).length;
-    let h = '<div class="card"><h3>Potentiel non réalisé</h3><div class="sub">⚠ Ce n\'est pas de l\'argent perdu : c\'est ce que le marché a offert en plus de ce que tu as encaissé. Ces chiffres ne sont jamais ajoutés à ton R réel.</div>';
-    if (!p.n) return h + '<div class="empty muted" style="padding:14px">Renseigne le « R maximum atteint » dans tes trades (surtout tes BE) pour alimenter cette section.</div>' +
-      (beMissing ? '<button class="btn ghost sm" data-a="check-mfe">Voir les ' + beMissing + ' BE à compléter</button>' : '') + '</div>';
+  function anaSynth(scoped) {
+    const closed = scoped.filter((t) => analyze(t).closed);
+    const ins = ana.insights(scoped, { sessions: store.sessions, tzShift: store.tzShift });
+    const insHtml = '<div class="card"><h3>Ce que tes chiffres disent</h3><div class="sub">Observations automatiques fondées uniquement sur ton historique réel (jamais inventées).</div>' +
+      ins.map((x) => '<div class="insight ' + x.kind + '">' + esc(x.text) + '</div>').join('') + '</div>';
+
+    const tr = ana.recentTrend(scoped);
+    let trHtml = '';
+    if (tr) {
+      const dAvg = tr.recent.avg - tr.prev.avg, dWr = tr.recent.wr - tr.prev.wr;
+      trHtml = '<div class="card"><h3>Progression récente</h3><div class="sub">' + tr.k + ' derniers trades clôturés comparés aux ' + tr.k + ' précédents.</div>' +
+        '<div class="tbl-wrap"><table><thead><tr><th>Période</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th></tr></thead><tbody>' +
+        '<tr><td>' + tr.k + ' précédents</td><td>' + tr.prev.n + '</td><td>' + fmtPct(tr.prev.wr) + '</td><td class="' + cls(tr.prev.total) + '">' + fmtR(tr.prev.total) + '</td><td class="' + cls(tr.prev.avg) + '">' + fmtR(tr.prev.avg) + '</td><td>' + fmtPf(tr.prev.pf) + '</td><td>' + (tr.prev.dd > EPS ? '−' + fmt(tr.prev.dd) + ' R' : '0,00 R') + '</td></tr>' +
+        '<tr><td><b>' + tr.k + ' derniers</b></td><td>' + tr.recent.n + '</td><td><b>' + fmtPct(tr.recent.wr) + '</b></td><td class="' + cls(tr.recent.total) + '"><b>' + fmtR(tr.recent.total) + '</b></td><td class="' + cls(tr.recent.avg) + '"><b>' + fmtR(tr.recent.avg) + '</b></td><td>' + fmtPf(tr.recent.pf) + '</td><td>' + (tr.recent.dd > EPS ? '−' + fmt(tr.recent.dd) + ' R' : '0,00 R') + '</td></tr>' +
+        '</tbody></table></div>' +
+        '<div class="bilan hint">Évolution R moyen : <b class="' + cls(dAvg) + '">' + fmtR(dAvg) + '</b> · Réussite : <b>' + (dWr >= 0 ? '+' : '') + Math.round(dWr * 100) + ' pts</b></div></div>';
+    }
+
+    const mo = ana.monthly(scoped);
+    const moHtml = '<div class="card"><h3>Évolution mois par mois</h3><div class="tbl-wrap"><table><thead><tr><th>Mois</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th><th>Plan</th></tr></thead><tbody>' +
+      (mo.length ? mo.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + fmtR(r.total) + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td><td>' + (r.dd > EPS ? '−' + fmt(r.dd) + ' R' : '0,00 R') + '</td><td>' + fmtPct(r.plan) + '</td></tr>').join('') : '<tr><td colspan="8" class="muted" style="text-align:center">Pas encore de données.</td></tr>') +
+      '</tbody></table></div></div>';
+
+    const hasPt = (t) => (t.pt || []).length > 0;
+    const pair = (title, a, b, la, lb) => '<div class="card"><h3>' + title + '</h3>' + tbl('cmp', [rowOf(la, closed.filter(a)), rowOf(lb, closed.filter(b))], 'Groupe', false) + '</div>';
+    return insHtml + trHtml + moHtml +
+      pair('Avec BE / sans BE', (t) => t.be, (t) => !t.be, 'Avec mise à BE', 'Sans BE') +
+      pair('Avec partiel / sans partiel', hasPt, (t) => !hasPt(t), 'Avec partiel', 'Sans partiel') +
+      pair('Conforme / hors plan', (t) => t.pl === true, (t) => t.pl === false, 'Conforme au plan', 'Hors plan');
+  }
+
+  function anaLit(scoped) {
+    const closed = scoped.filter((t) => analyze(t).closed);
+    const confs = Array.from(new Set(store.confs.concat(scoped.flatMap((t) => t.c || []))));
+    const assets = Array.from(new Set(scoped.map((t) => t.s).filter(Boolean)));
+    const combos = ana.confCombos(scoped);
+    const sess = ana.bySession(scoped, store.sessions, store.tzShift);
+    const dow = DAYS.map((d, i) => rowOf(d, closed.filter((t) => t.d && (new Date(t.d + 'T12:00:00').getDay() + 6) % 7 === i))).filter((r) => r.n);
+    const hrs = Array.from(new Set(closed.map((t) => (t.h || '').slice(0, 2)).filter(Boolean))).sort();
+    const hours = hrs.map((h) => rowOf(h + ' h', closed.filter((t) => (t.h || '').slice(0, 2) === h)));
+
+    return '<div class="card"><h3>Par confluence</h3><div class="sub">Un trade compte dans chacune de ses confluences. Clique sur un titre de colonne pour trier.</div>' + tbl('conf', confs.map((c) => rowOf(c, closed.filter((t) => (t.c || []).includes(c)))), 'Confluence', true) + '</div>' +
+      '<div class="card"><h3>Combinaisons de confluences (LIT)</h3><div class="sub">Alignement exact des confluences présentes sur le trade.</div>' + tbl('combo', combos.exact, 'Combinaison exacte', true) +
+      (combos.pairs.length ? '<h3 class="h3" style="margin-top:18px">Par duo de confluences</h3><div class="sub">Un trade avec 3 confluences compte dans chacun de ses duos.</div>' + tbl('pair', combos.pairs, 'Duo', false) : '') +
+      '<h3 class="h3" style="margin-top:18px">Par nombre de confluences</h3>' + tbl('cnt', combos.byCount, 'Nombre', false) + '</div>' +
+      '<div class="card"><h3>Par actif</h3>' + tbl('asset', assets.map((a) => rowOf(a, closed.filter((t) => t.s === a))), 'Actif', true) + '</div>' +
+      '<div class="card"><h3>Par session</h3><div class="sub">Plages réglables dans Configuration' + (store.tzShift ? ' (décalage appliqué : ' + (store.tzShift > 0 ? '+' : '') + store.tzShift + ' h)' : '') + '.</div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Session</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>MFE moy.</th></tr></thead><tbody>' +
+      (sess.length ? sess.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + fmtR(r.total) + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td></tr>').join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="grid g2"><div class="card"><h3>Par jour de la semaine</h3>' + tbl('dow', dow, 'Jour', false) + '</div>' +
+      '<div class="card"><h3>Par heure</h3>' + tbl('hour', hours, 'Heure', false) + '</div></div>';
+  }
+
+  function anaBeAndPartials(scoped) {
+    const be = calc.beReport(scoped);
+    const net = be.bilan;
+    const reasons = ana.beByReason(scoped);
+    const byR = ana.beByR(scoped);
+
+    let h = '<div class="card"><h3>Bilan de mes BE</h3>' +
+      '<div class="sub">SL déplacé à BE : ' + be.n + ' trade' + (be.n > 1 ? 's' : '') + ' (' + be.pureBe + ' sorti' + (be.pureBe > 1 ? 's' : '') + ' à 0 R pur, ' + be.partBe + ' partiel + reste à BE, ' + be.contBe + ' poursuivi' + (be.contBe > 1 ? 's' : '') + ' sans toucher le BE).</div>' +
+      '<div class="grid g3"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' · R raté</div></div>' +
+      '<div class="kpi"><div class="k">SL aurait été touché</div><div class="v gain">' + fmtR(be.saved) + '</div><div class="s">' + be.sl + ' trade' + (be.sl > 1 ? 's' : '') + ' · R sauvé</div></div>' +
+      '<div class="kpi"><div class="k">Bilan net</div><div class="v ' + cls(net) + '">' + fmtR(net) + '</div><div class="s">sauvé − raté</div></div></div>' +
+      '<div class="bilan">' + (be.tp + be.sl === 0 ? 'Pas encore assez de BE analysés pour établir un bilan.' : net > EPS ? 'Tes mises à BE t\'ont fait gagner <b class="gain">' + fmtR(net) + '</b> au total.' : net < -EPS ? 'Tes mises à BE t\'ont coûté <b class="loss">' + fmtR(-net, false) + '</b> au total.' : 'Tes mises à BE s\'équilibrent.') +
+      '<br><span class="hint">Exclus du calcul : ' + be.verif + ' à vérifier, ' + be.indet + ' indéterminé' + (be.indet > 1 ? 's' : '') + (be.incomplete ? ', ' + be.incomplete + ' sans TP' : '') + '.</span>' +
+      (be.verif ? ' <button class="btn ghost sm" data-a="check-be">Voir les BE à vérifier</button>' : '') + '</div>';
+
+    if (reasons.length) {
+      h += '<h3 class="h3" style="margin-top:20px">Par raison de la mise à BE</h3>' +
+        '<div class="tbl-wrap"><table><thead><tr><th>Raison</th><th>Trades</th><th>Sortis BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th><th>MFE moy.</th><th>BE posé à</th></tr></thead><tbody>' +
+        reasons.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td><td>' + (r.avgBeR !== null ? '+' + fmt(r.avgBeR) + ' R' : '—') + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    }
+    if (byR.length) {
+      h += '<h3 class="h3" style="margin-top:20px">Par niveau de R lors de la mise à BE</h3>' +
+        '<div class="tbl-wrap"><table><thead><tr><th>R au BE</th><th>Trades</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th></tr></thead><tbody>' +
+        byR.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    }
+    h += '</div>';
+
+    /* Potentiel MFE + Retournements + Simulateur objectif de clôtures partielles */
+    const p = calc.potential(scoped);
+    const closedN = scoped.filter((t) => analyze(t).closed).length;
+    const beMissing = scoped.filter((t) => { const a = analyze(t); return a.closed && t.be && a.mfe === null; }).length;
+    h += '<div class="card"><h3>Potentiel maximum & analyse des clôtures partielles</h3>' +
+      '<div class="sub">⚠ Mesure objective et simulations hypothétiques uniquement : jamais ajoutées à ton R réel.</div>';
+
+    if (!p.n) {
+      return h + '<div class="empty muted" style="padding:14px">Renseigne le « R maximum atteint (MFE) » dans tes trades pour alimenter l\'analyse des retournements et des clôtures partielles.</div>' +
+        (beMissing ? '<button class="btn ghost sm" data-a="check-mfe">Voir les ' + beMissing + ' BE à compléter</button>' : '') + '</div>';
+    }
+
     const pk = (k, v, s) => '<div class="kpi" style="border-style:dashed"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
     h += '<div class="grid g3">' +
-      pk('Trades avec R max', p.n + ' / ' + closedN, 'R max moyen : ' + fmt(p.avgMfe) + ' R') +
-      pk('Potentiel au pic', fmtR(p.missed, false), 'somme de (R max − gain encaissé)') +
-      pk('Dont trades BE', fmtR(p.missedBE, false), p.nBE + ' trade' + (p.nBE > 1 ? 's' : '') + ' BE') + '</div>';
-    if (p.nEst) h += '<p class="hint" style="margin-top:10px">Estimation personnelle « R que j\'aurais pu encaisser » : ' + fmtR(p.est, false) + ' sur ' + p.nEst + ' trade' + (p.nEst > 1 ? 's' : '') + '.</p>';
-    if (beMissing) h += '<p class="hint">' + beMissing + ' trade' + (beMissing > 1 ? 's' : '') + ' BE sans R max renseigné. <button class="btn ghost sm" data-a="check-mfe">Les voir</button></p>';
+      pk('Trades avec MFE', p.n + ' / ' + closedN, 'MFE moyen : ' + fmt(p.avgMfe) + ' R') +
+      pk('Potentiel au pic', fmtR(p.missed, false), 'somme de (MFE − gain encaissé)') +
+      pk('Dont trades avec BE', fmtR(p.missedBE, false), p.nBE + ' trade' + (p.nBE > 1 ? 's' : '') + ' BE') + '</div>';
+    if (beMissing) h += '<p class="hint" style="margin-top:10px">' + beMissing + ' trade' + (beMissing > 1 ? 's' : '') + ' BE sans MFE renseigné. <button class="btn ghost sm" data-a="check-mfe">Les voir</button></p>';
 
-    const th = calc.thresholds(all);
-    h += '<h3 class="h3" style="margin-top:20px">Jusqu\'où le prix est-il allé ?</h3><div class="sub">Sur les trades dont le R max est renseigné.</div>' +
-      '<div class="tbl-wrap"><table><thead><tr><th>Seuil atteint</th><th>Trades</th><th>% des trades</th><th>Finis à 0 R ou moins</th><th>Dont BE</th></tr></thead><tbody>' +
-      th.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>≥ +' + String(r.k).replace('.', ',') + ' R</td><td>' + r.n + '</td><td>' + fmtPct(r.pct) + '</td><td>' + r.back + '</td><td>' + r.backBE + '</td></tr>').join('') +
+    // Distribution des pics avant retournement
+    const dist = ana.mfeDistribution(scoped);
+    h += '<h3 class="h3" style="margin-top:20px">À quel niveau de R tes trades se retournent-ils ?</h3>' +
+      '<div class="sub">Répartition des pics (MFE) selon l\'issue finale : permet de repérer où les trades BE et perdants bloquent.</div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Pic atteint (MFE)</th><th>Total</th><th>%</th><th>Finis en BE</th><th>Perdants</th><th>Gagnants</th></tr></thead><tbody>' +
+      dist.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + r.label + '</td><td>' + r.n + '</td><td>' + fmtPct(r.pct) + '</td><td>' + r.be + '</td><td>' + r.loss + '</td><td>' + r.win + '</td></tr>').join('') +
       '</tbody></table></div>';
 
-    const f = ui.sim, sim = calc.simulate(all, f);
-    const real = sim.rows[0].s.total;
-    let best = null;
-    sim.rows.slice(1).forEach((r) => { if (r.s.total > real + EPS && (!best || r.s.total > best.s.total)) best = r; });
-    const opt = (v) => '<option value="' + v + '"' + (Math.abs(f - v) < 1e-9 ? ' selected' : '') + '>' + Math.round(v * 100) + ' %</option>';
-    h += '<h3 class="h3" style="margin-top:20px">Simulateur de clôture partielle</h3>' +
-      '<div class="sub">« Et si j\'avais clôturé une part de la position dès que le prix atteignait +k R ? » Le reste de la position est supposé finir comme le trade réel.</div>' +
-      '<div class="field" style="max-width:260px"><label class="f">Part clôturée</label><select data-sim="1">' + [0.25, 0.33, 0.5, 0.66, 0.75].map(opt).join('') + '</select></div>' +
-      '<div class="tbl-wrap"><table><thead><tr><th>Stratégie</th><th>Trades</th><th>R total</th><th>R moyen</th><th>Réussite</th><th>PF</th><th>Drawdown</th><th>Écart / réel</th></tr></thead><tbody>' +
-      sim.rows.map((r, i) => '<tr class="' + (sim.n < 5 ? 'low' : '') + '"><td>' + r.label + (r === best ? ' <span class="tag">meilleur</span>' : '') + '</td><td>' + r.s.n + '</td><td class="' + cls(r.s.total) + '">' + fmtR(r.s.total) + '</td><td>' + fmtR(r.s.avg) + '</td><td>' + fmtPct(r.s.wr) + '</td><td>' + (r.s.pf === null ? '—' : r.s.pf === Infinity ? '∞' : fmt(r.s.pf)) + '</td><td>' + (r.s.n ? '−' + fmt(r.s.dd) + ' R' : '—') + '</td><td class="' + (i ? cls(r.s.total - real) : '') + '">' + (i ? fmtR(r.s.total - real) : '—') + '</td></tr>').join('') +
+    // Focus BE vs ensemble comparable (anti-biais)
+    const ff = ui.simOpt.focusFrac;
+    const focus = ana.beReversalFocus(scoped, ff);
+    const fracOpt = (v) => '<option value="' + v + '"' + (Math.abs(ff - v) < 1e-9 ? ' selected' : '') + '>' + Math.round(v * 100) + ' %</option>';
+    h += '<h3 class="h3" style="margin-top:22px">Focus BE vs ensemble des trades comparables</h3>' +
+      '<div class="sub">Ne jamais juger sur les BE seuls : un partiel sécurise sur les retournements, mais coûte du R sur les trades qui auraient continué au TP.</div>' +
+      '<div class="field" style="max-width:220px"><label class="f">Part testée</label><select data-simopt="focusFrac">' + ana.PARTS.map(fracOpt).join('') + '</select></div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Seuil atteint</th><th>BE revenus à 0</th><th>Capté sur BE seuls</th><th>Tous trades ≥ seuil</th><th>Ont continué</th><th>Ont reflué</th><th>Bilan net global</th></tr></thead><tbody>' +
+      focus.map((r) => '<tr class="' + (r.allHit < 5 ? 'low' : '') + '"><td>≥ +' + fmt(r.k, 1).replace(',0', '') + ' R</td><td>' + r.beHit + '</td><td class="gain">' + fmtR(r.beCaptured) + '</td><td>' + r.allHit + '</td><td>' + r.continued + '</td><td>' + r.reversed + '</td><td class="' + cls(r.netAll) + '"><b>' + fmtR(r.netAll) + '</b></td></tr>').join('') +
+      '</tbody></table></div>';
+
+    // Matrice complète (% x seuil) filtrable par actif et R:R visé
+    const assets = Array.from(new Set(scoped.map((t) => t.s).filter(Boolean)));
+    const mat = ana.partialMatrix(scoped, ui.simOpt);
+    const aOpt = '<option value="">Tous les actifs</option>' + assets.map((a) => '<option value="' + esc(a) + '"' + (ui.simOpt.asset === a ? ' selected' : '') + '>' + esc(a) + '</option>').join('');
+    const rrOpt = [[0, 'Tous R:R visés'], [2, 'TP visé ≥ 2 R'], [3, 'TP visé ≥ 3 R'], [4, 'TP visé ≥ 4 R']].map(([v, l]) => '<option value="' + v + '"' + (ui.simOpt.minRR === v ? ' selected' : '') + '>' + l + '</option>').join('');
+    const confBadge = mat.confidence === 'fiable' ? 'Échantillon fiable (≥ 30)' : mat.confidence === 'indicatif' ? 'Échantillon indicatif (15–29)' : 'Échantillon insuffisant (< 15)';
+
+    h += '<h3 class="h3" style="margin-top:22px">Matrice des stratégies de clôture partielle</h3>' +
+      '<div class="sub">Comparaison objective de tous les scénarios face à ta gestion réelle (' + (mat.n ? 'réel : ' + fmtR(mat.real.total) + ' sur ' + mat.n + ' trades, DD −' + fmt(mat.real.dd) + ' R' : 'aucun trade éligible') + ').</div>' +
+      '<div class="row r2" style="margin-bottom:12px"><div class="field" style="margin:0"><label class="f">Actif</label><select data-simopt="asset">' + aOpt + '</select></div>' +
+      '<div class="field" style="margin:0"><label class="f">Objectif de TP</label><select data-simopt="minRR">' + rrOpt + '</select></div></div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Scénario</th><th>R total</th><th>Écart / réel</th><th>Sauvé (retourn.)</th><th>Cédé (gagnants)</th><th>PF</th><th>Drawdown</th></tr></thead><tbody>' +
+      (mat.n ? mat.cells.map((cell) => {
+        const tag = cell === mat.best ? ' <span class="tag">meilleur</span>' : '';
+        const warn = cell.concentrated ? ' <span class="tag" title="Plus de 50 % de l\'écart vient de 1 ou 2 trades">1-2 trades</span>' : '';
+        return '<tr class="' + (mat.n < 15 ? 'low' : '') + '"><td>' + Math.round(cell.f * 100) + ' % à +' + fmt(cell.k, 1).replace(',0', '') + ' R' + tag + warn + '</td><td class="' + cls(cell.s.total) + '">' + fmtR(cell.s.total) + '</td><td class="' + cls(cell.diff) + '"><b>' + fmtR(cell.diff) + '</b></td><td class="gain">' + fmtR(cell.gainRev) + '</td><td class="loss">' + fmtR(-cell.costWin) + '</td><td>' + fmtPf(cell.s.pf) + '</td><td>' + (cell.s.dd > EPS ? '−' + fmt(cell.s.dd) + ' R' : '0,00 R') + '</td></tr>';
+      }).join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Aucun trade sans partiel réel ne correspond à ces filtres.</td></tr>') +
       '</tbody></table></div>' +
-      '<div class="bilan hint">' + sim.n + ' trade' + (sim.n > 1 ? 's' : '') + ' simulé' + (sim.n > 1 ? 's' : '') + (sim.excluded ? ' (' + sim.excluded + ' exclu' + (sim.excluded > 1 ? 's' : '') + ' : ils ont déjà un vrai partiel)' : '') + '.' +
-      (sim.n < 30 ? ' <b>Échantillon trop faible pour conclure</b> : vise au moins 30 trades avant de changer ta gestion.' : ' Plusieurs scénarios sont comparés : méfie-toi du « meilleur », il peut être dû au hasard.') + '</div></div>';
+      '<div class="bilan hint"><b>' + confBadge + '</b> · ' + mat.n + ' trade' + (mat.n > 1 ? 's' : '') + ' simulé' + (mat.n > 1 ? 's' : '') + (mat.excluded ? ' (' + mat.excluded + ' exclu' + (mat.excluded > 1 ? 's' : '') + ' : ils ont déjà un vrai partiel)' : '') +
+      '. Les trades dont le reste est supposé finir comme le trade réel ne reflètent pas un éventuel changement psychologique.</div></div>';
+
     return h;
+  }
+
+  function anaBehavioral(scoped) {
+    const beh = ana.behavioral(scoped);
+    const pr = ana.propRisk(scoped);
+    return '<div class="card"><h3>Comportement, sur-trading & réactions aux séries</h3>' +
+      '<div class="sub">Calculé automatiquement à partir des dates, heures et résultats (zéro saisie en plus).</div>' +
+      '<h3 class="h3">Par rang du trade dans la journée</h3>' + tbl('rk', beh.dailyRank, 'Rang du jour', false) +
+      '<h3 class="h3" style="margin-top:18px">Après une perte ou un gros gain</h3>' + tbl('seq', beh.sequence, 'Situation', false) + '</div>' +
+      '<div class="card"><h3>Séries & calibrage du risque Prop Firm</h3>' +
+      '<div class="sub">Mesure tes séries historiques pour dimensionner ton % de risque sans jamais dépendre du capital ni de la taille de lot.</div>' +
+      '<div class="grid g3"><div class="kpi"><div class="k">Pire série de pertes</div><div class="v loss">' + pr.maxLoss + ' de suite</div><div class="s">Meilleure série : ' + pr.maxWin + ' gains</div></div>' +
+      '<div class="kpi"><div class="k">Drawdown max observé</div><div class="v loss">' + (pr.dd > EPS ? '−' + fmt(pr.dd) + ' R' : '0,00 R') + '</div><div class="s">sur ' + pr.n + ' trades</div></div>' +
+      '<div class="kpi"><div class="k">R:R visé moyen</div><div class="v">' + (pr.avgRR !== null ? fmt(pr.avgRR) + ' R' : '—') + '</div><div class="s">' + (pr.rrN ? pr.negRR + ' / ' + pr.rrN + ' avec TP < 1 R (' + fmtPct(pr.negRRPct) + ')' : 'TP non renseignés') + '</div></div></div>' +
+      '<h3 class="h3" style="margin-top:18px">Impact selon ton risque par trade</h3>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Risque / trade</th><th>Pire série (' + pr.maxLoss + ' P)</th><th>Drawdown max</th><th>Pertes avant −4 %</th><th>Pertes avant −8 %</th><th>Pertes avant −10 %</th></tr></thead><tbody>' +
+      pr.risks.map((r) => '<tr><td>' + fmt(r.pct, 2) + ' %</td><td class="loss">−' + fmt(r.worstStreakPct, 2) + ' %</td><td class="loss">−' + fmt(r.ddPct, 2) + ' %</td><td>' + r.to4 + '</td><td>' + r.to8 + '</td><td>' + r.to10 + '</td></tr>').join('') +
+      '</tbody></table></div></div>';
   }
 
   function vAna() {
     const all = store.trades.filter((t) => analyze(t).valid);
     if (!all.length) return emptyState();
-    const closed = all.filter((t) => analyze(t).closed);
-    const confs = Array.from(new Set(store.confs.concat(all.flatMap((t) => t.c || []))));
-    const assets = Array.from(new Set(all.map((t) => t.s).filter(Boolean)));
-    const dow = DAYS.map((d, i) => rowOf(d, closed.filter((t) => t.d && (new Date(t.d + 'T12:00:00').getDay() + 6) % 7 === i))).filter((r) => r.n);
-    const hrs = Array.from(new Set(closed.map((t) => (t.h || '').slice(0, 2)).filter(Boolean))).sort();
-    const hours = hrs.map((h) => rowOf(h + ' h', closed.filter((t) => (t.h || '').slice(0, 2) === h)));
-    const be = calc.beReport(all);
-    const hasPt = (t) => (t.pt || []).length > 0;
-    const pair = (title, a, b, la, lb) => '<div class="card"><h3>' + title + '</h3>' + tbl('cmp', [rowOf(la, closed.filter(a)), rowOf(lb, closed.filter(b))], 'Groupe', false) + '</div>';
-    const net = be.bilan;
-    return '<p class="hint" style="margin:0 4px 14px">Seuls les trades clôturés sont analysés. Les lignes de moins de 5 trades sont grisées : échantillon trop faible pour conclure.</p>' +
-      '<div class="card"><h3>Par confluence</h3><div class="sub">Un trade compte dans chacune de ses confluences. Clique sur un titre de colonne pour trier.</div>' + tbl('conf', confs.map((c) => rowOf(c, closed.filter((t) => (t.c || []).includes(c)))), 'Confluence', true) + '</div>' +
-      '<div class="card"><h3>Par actif</h3>' + tbl('asset', assets.map((a) => rowOf(a, closed.filter((t) => t.s === a))), 'Actif', true) + '</div>' +
-      '<div class="grid g2"><div class="card"><h3>Par jour de la semaine</h3>' + tbl('dow', dow, 'Jour', false) + '</div>' +
-      '<div class="card"><h3>Par heure</h3>' + tbl('hour', hours, 'Heure', false) + '</div></div>' +
-      '<div class="card"><h3>Bilan de mes BE</h3><div class="sub">Trades avec BE : ' + be.n + '. Seuls « TP serait passé » et « SL initial aurait été touché » entrent dans le calcul.</div>' +
-      '<div class="grid g3"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' · R raté</div></div>' +
-      '<div class="kpi"><div class="k">SL aurait été touché</div><div class="v gain">' + fmtR(be.saved) + '</div><div class="s">' + be.sl + ' trade' + (be.sl > 1 ? 's' : '') + ' · R sauvé</div></div>' +
-      '<div class="kpi"><div class="k">Bilan net</div><div class="v ' + cls(net) + '">' + fmtR(net) + '</div><div class="s">sauvé − raté</div></div></div>' +
-      '<div class="bilan">' + (be.tp + be.sl === 0 ? 'Pas encore assez de BE analysés pour établir un bilan.' : net > EPS ? 'Tes BE t\'ont fait gagner <b class="gain">' + fmtR(net) + '</b> au total.' : net < -EPS ? 'Tes BE t\'ont fait perdre <b class="loss">' + fmtR(-net, false) + '</b> au total.' : 'Tes BE s\'équilibrent.') +
-      '<br><span class="hint">Exclus du calcul : ' + be.verif + ' à vérifier, ' + be.indet + ' indéterminé' + (be.indet > 1 ? 's' : '') + (be.incomplete ? ', ' + be.incomplete + ' sans TP' : '') + '.</span>' +
-      (be.verif ? ' <button class="btn ghost sm" data-a="check-be">Voir les BE à vérifier</button>' : '') + '</div></div>' +
-      potentialCard(all) +
-      pair('Avec BE / sans BE', (t) => t.be, (t) => !t.be, 'Avec BE', 'Sans BE') +
-      pair('Avec partiel / sans partiel', hasPt, (t) => !hasPt(t), 'Avec partiel', 'Sans partiel') +
-      pair('Conforme / hors plan', (t) => t.pl === true, (t) => t.pl === false, 'Conforme au plan', 'Hors plan');
+    const scoped = ana.filterPeriod(all, ui.period);
+    const tabs = '<div class="chips" style="margin-top:12px">' +
+      ANA_TABS.map(([id, l]) => '<button class="chip' + (ui.anaTab === id ? ' on' : '') + '" data-a="anatab" data-t="' + id + '">' + l + '</button>').join('') + '</div>';
+    let body = '';
+    if (!scoped.length) {
+      body = '<div class="card empty">Aucun trade valide sur cette période.</div>';
+    } else if (ui.anaTab === 'all') {
+      body = anaSynth(scoped) + anaLit(scoped) + anaBeAndPartials(scoped) + anaBehavioral(scoped);
+    } else {
+      body = { syn: anaSynth, lit: anaLit, be: anaBeAndPartials, beh: anaBehavioral }[ui.anaTab](scoped);
+    }
+    return '<div class="card" style="padding:16px 18px">' + periodBar(all.length, scoped.length) + tabs + '</div>' +
+      '<p class="hint" style="margin:0 4px 14px">Seuls les trades clôturés sont analysés. Les lignes de moins de 5 trades sont grisées : échantillon trop faible pour conclure.</p>' + body;
   }
 
   /* ---------- Configuration ---------- */
@@ -394,7 +526,7 @@
   }
 
   function vCfg() {
-    const chip = (kind, v) => '<span class="chip">' + esc(v) + '<span class="x" data-a="rm-' + kind + '" data-v="' + esc(v) + '" data-confirm="1" data-cl="Supprimer ?" role="button" aria-label="Supprimer">✕</span></span>';
+    const chip = (kind, v, label) => '<span class="chip">' + esc(label || v) + '<span class="x" data-a="rm-' + kind + '" data-v="' + esc(v) + '" data-confirm="1" data-cl="Supprimer ?" role="button" aria-label="Supprimer">✕</span></span>';
     const msg = ui.cfgMsg ? '<div class="' + (ui.cfgMsg.ok ? 'ok' : 'err') + '">' + esc(ui.cfgMsg.t) + '</div>' : '';
     ui.cfgMsg = null;
     let cloud;
@@ -417,8 +549,14 @@
       '<form data-form="asset" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvel actif (ex. US30)" autocapitalize="characters"><button class="btn sm">Ajouter</button></form></div>' +
       '<div class="card"><h3>Confluences</h3><div class="chips" style="margin-bottom:14px">' + (store.confs.map((a) => chip('conf', a)).join('') || '<span class="hint">Aucune confluence</span>') + '</div>' +
       '<form data-form="conf" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle confluence"><button class="btn sm">Ajouter</button></form></div></div>' +
-      '<div class="card"><h3>Motifs de sortie en BE</h3><div class="sub">Liste proposée dans la fiche d\'un trade avec BE. Modifie-la comme tu veux.</div><div class="chips" style="margin-bottom:14px">' + (store.motifs.map((a) => chip('motif', a)).join('') || '<span class="hint">Aucun motif</span>') + '</div>' +
-      '<form data-form="motif" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouveau motif"><button class="btn sm">Ajouter</button></form></div>' +
+      '<div class="card"><h3>Raisons de mise à BE</h3><div class="sub">Liste proposée dans la section Break-even lorsque tu décides de sécuriser une position.</div><div class="chips" style="margin-bottom:14px">' + (store.motifs.map((a) => chip('motif', a)).join('') || '<span class="hint">Aucune raison</span>') + '</div>' +
+      '<form data-form="motif" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle raison"><button class="btn sm">Ajouter</button></form></div>' +
+      '<div class="card"><h3>Sessions & Killzones</h3><div class="sub">Plages horaires utilisées dans Analyses → Par session. Tu peux ajuster ou ajouter tes killzones LIT.</div>' +
+      '<div class="chips" style="margin-bottom:14px">' + store.sessions.map((s) => chip('session', s.name, s.name + ' (' + s.start + '–' + s.end + ')')).join('') + '</div>' +
+      '<form data-form="session" class="row r3" style="align-items:end"><div class="field" style="margin:0"><label class="f">Nom</label><input type="text" name="name" placeholder="Killzone NY" required></div>' +
+      '<div class="field" style="margin:0"><label class="f">Début</label><input type="time" name="start" value="14:00" required></div>' +
+      '<div class="field" style="margin:0"><label class="f">Fin</label><input type="time" name="end" value="16:00" required></div><div class="btns" style="margin-top:8px"><button class="btn sm">Ajouter la session</button><button type="button" class="btn ghost sm" data-a="reset-sessions">Par défaut</button></div></form>' +
+      '<form data-form="tz" class="btns" style="margin-top:14px;align-items:end"><div style="max-width:220px"><label class="f">Décalage horaire (heures)</label><input type="text" inputmode="decimal" name="tz" value="' + esc(String(store.tzShift)) + '"></div><button class="btn ghost sm">Appliquer</button><span class="hint">Laisse 0 si tes heures sont en heure locale.</span></form></div>' +
       '<div class="card"><h3>Sauvegarde et restauration</h3><p class="hint">Copie ou télécharge le texte JSON pour garder une sauvegarde. Les captures ne sont pas incluses dans ce texte (elles sont sauvegardées par la synchronisation cloud).</p>' +
       '<textarea class="code" id="backup" readonly></textarea><div class="btns" style="margin:10px 0 18px"><button class="btn ghost sm" data-a="copy-json">Copier</button><button class="btn ghost sm" data-a="dl-json">Télécharger le fichier</button></div>' +
       '<label class="f">Restaurer : colle le texte JSON ou choisis un fichier</label><textarea class="code" id="restore" placeholder="{ … }"></textarea>' +
@@ -501,11 +639,15 @@
     switch (a) {
       case 'cal-prev': ui.cal.m--; if (ui.cal.m < 0) { ui.cal.m = 11; ui.cal.y--; } return render();
       case 'cal-next': ui.cal.m++; if (ui.cal.m > 11) { ui.cal.m = 0; ui.cal.y++; } return render();
+      case 'period': ui.period.preset = el.dataset.p; return render();
+      case 'anatab': ui.anaTab = el.dataset.t; return render();
       case 'filt-conf': { const c = el.dataset.c, i = ui.filt.c.indexOf(c); if (i >= 0) ui.filt.c.splice(i, 1); else ui.filt.c.push(c); return render(); }
       case 'filt-reset': ui.filt = { s: '', res: '', c: [] }; return render();
       case 'check-be': ui.filt = { s: '', res: 'be', c: [] }; return go('hist');
       case 'check-mfe': ui.filt = { s: '', res: 'mfe', c: [] }; return go('hist');
       case 'rm-motif': store.setConfig(store.assets.slice(), store.confs.slice(), store.motifs.filter((x) => x !== el.dataset.v)); return render();
+      case 'rm-session': store.setConfig(store.assets.slice(), store.confs.slice(), null, store.sessions.filter((x) => x.name !== el.dataset.v)); return render();
+      case 'reset-sessions': store.setConfig(store.assets.slice(), store.confs.slice(), null, store.DEF_SESSIONS, 0); ui.cfgMsg = { ok: true, t: 'Sessions réinitialisées.' }; return render();
       case 'open-img': return openImage(id);
       case 'edit': ui.draft = newDraft(store.getTrade(id)); ui.newImgs = []; ui.errors = []; return go('add');
       case 'del': store.deleteTrade(id); return render();
@@ -556,8 +698,7 @@
             await Promise.all(regs.map((r) => r.unregister()));
             const ks = await caches.keys();
             await Promise.all(ks.filter((k) => k !== 'jt-fonts').map((k) => caches.delete(k)));
-            // Rafraîchit aussi le cache HTTP du navigateur
-            await Promise.all(['./', 'index.html', 'styles.css?v=' + APP_VERSION, 'config.js', 'js/calc.js?v=' + APP_VERSION, 'js/store.js?v=' + APP_VERSION, 'js/sync.js?v=' + APP_VERSION, 'js/demo.js?v=' + APP_VERSION, 'js/app.js?v=' + APP_VERSION, 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+            await Promise.all(['./', 'index.html', 'styles.css?v=' + APP_VERSION, 'config.js', 'js/calc.js?v=' + APP_VERSION, 'js/analytics.js?v=' + APP_VERSION, 'js/store.js?v=' + APP_VERSION, 'js/sync.js?v=' + APP_VERSION, 'js/demo.js?v=' + APP_VERSION, 'js/app.js?v=' + APP_VERSION, 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
           } catch (e) {}
           location.reload();
         })();
@@ -598,8 +739,9 @@
   view.addEventListener('change', async (e) => {
     const t = e.target;
     if (t.dataset.filter) { ui.filt[t.dataset.filter] = t.value; return render(); }
-    if (t.dataset.sim) { ui.sim = +t.value; return render(); }
-    if (t.dataset.f === 'be' || t.dataset.f === 'bo' || t.dataset.f === 's' || t.dataset.f === 'pl') onField(e);
+    if (t.dataset.pdate) { ui.period[t.dataset.pdate] = t.value; return render(); }
+    if (t.dataset.simopt) { const k = t.dataset.simopt; ui.simOpt[k] = k === 'asset' ? t.value : +t.value; return render(); }
+    if (t.dataset.f === 'be' || t.dataset.f === 'bo' || t.dataset.f === 's' || t.dataset.f === 'pl' || t.dataset.f === 'mo') onField(e);
     if (t.id === 'fileIn') {
       const files = Array.from(t.files);
       $('#imgBusy').textContent = ' Traitement…';
@@ -620,6 +762,20 @@
     if (k === 'motif') {
       const v = String(fd.get('v') || '').trim();
       if (v && !store.motifs.includes(v)) store.setConfig(store.assets.slice(), store.confs.slice(), store.motifs.concat([v]));
+      return render();
+    }
+    if (k === 'session') {
+      const name = String(fd.get('name') || '').trim(), start = String(fd.get('start') || ''), end = String(fd.get('end') || '');
+      if (name && start && end) {
+        const list = store.sessions.filter((x) => x.name !== name).concat([{ name, start, end }]);
+        store.setConfig(store.assets.slice(), store.confs.slice(), null, list);
+      }
+      return render();
+    }
+    if (k === 'tz') {
+      const z = num(fd.get('tz'));
+      if (z === null || z < -12 || z > 14) { ui.cfgMsg = { ok: false, t: 'Décalage horaire invalide (entre -12 et +14).' }; }
+      else { store.setConfig(store.assets.slice(), store.confs.slice(), null, null, z); ui.cfgMsg = { ok: true, t: 'Décalage horaire enregistré.' }; }
       return render();
     }
     if (k === 'asset' || k === 'conf') {
@@ -657,4 +813,3 @@
   applyTheme();
   route();
 })();
-

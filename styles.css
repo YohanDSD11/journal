@@ -194,6 +194,13 @@ details summary { cursor: pointer; font-family: var(--f-title); letter-spacing: 
 }
 @media (max-width: 420px) { .g2 { grid-template-columns: 1fr; } }
 
-/* Potentiel non réalisé */
+/* Potentiel non rÃ©alisÃ© */
 .note.pot { border-left: 3px dashed var(--card-b); padding-left: 10px; color: var(--muted); }
 .note.pot b { color: var(--fg); }
+
+/* PÃ©riode & observations automatiques */
+.pbar .chip { padding: 5px 12px; font-size: 12px; }
+.insight { border-left: 4px solid var(--card-b); padding: 10px 14px; border-radius: 0 14px 14px 0; background: var(--soft); margin-bottom: 10px; font-size: 13px; }
+.insight:last-child { margin-bottom: 0; }
+.insight.good { border-left-color: var(--gain); }
+.insight.warn { border-left-color: var(--loss); }

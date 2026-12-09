@@ -46,15 +46,19 @@
     }
     // Potentiel non réalisé (jamais ajouté au R réalisé)
     out.mfe = num(t.mfe);
-    out.rp = num(t.rp);
+    out.beR = t.be ? num(t.beR) : null;
     // R manqué au pic = R max − gain encaissé (une perte ne compte pas : base 0)
     out.missedPeak = out.closed && out.mfe !== null ? Math.max(0, out.mfe - Math.max(0, out.rReal)) : null;
-    out.missedEst = out.closed && out.rp !== null ? Math.max(0, out.rp - Math.max(0, out.rReal)) : null;
-    // Analyse BE
+    // Analyse BE : distingue la décision (SL déplacé à BE) de la sortie effective à BE
     out.be = null;
     if (t.be) {
-      const be = { bo: t.bo || 'v', missed: 0, saved: 0, counted: false };
+      const be = { bo: t.bo || 'v', missed: 0, saved: 0, counted: false, beR: out.beR, outcome: 'open', closedAtBe: false };
       if (out.closed) {
+        const restAtBe = rest > 1e-9 && ex !== null && Math.abs(rOf(t, ex)) <= EPS;
+        if (!pts.length && Math.abs(out.rReal) <= EPS) be.outcome = 'be_pure';
+        else if (pts.length && restAtBe) be.outcome = 'be_partial';
+        else be.outcome = 'continued';
+        be.closedAtBe = be.outcome === 'be_pure' || be.outcome === 'be_partial';
         if (be.bo === 'tp' && out.rTp !== null) {
           be.missed = rPart + rest * out.rTp - out.rReal;
           be.counted = true;
@@ -108,11 +112,14 @@
 
   /* Bilan global des BE */
   function beReport(trades) {
-    const r = { n: 0, verif: 0, tp: 0, sl: 0, indet: 0, missed: 0, saved: 0, bilan: 0, incomplete: 0 };
+    const r = { n: 0, closedBe: 0, pureBe: 0, partBe: 0, contBe: 0, verif: 0, tp: 0, sl: 0, indet: 0, missed: 0, saved: 0, bilan: 0, incomplete: 0 };
     trades.forEach((t) => {
       const a = analyze(t);
       if (!a.valid || !a.closed || !a.be) return;
       r.n++;
+      if (a.be.outcome === 'be_pure') { r.pureBe++; r.closedBe++; }
+      else if (a.be.outcome === 'be_partial') { r.partBe++; r.closedBe++; }
+      else r.contBe++;
       const bo = a.be.bo;
       if (bo === 'v') r.verif++;
       else if (bo === 'i') r.indet++;
@@ -138,8 +145,6 @@
     return {
       n: rows.length, missed: sum(rows), nBE: be.length, missedBE: sum(be),
       avgMfe: rows.length ? rows.reduce((s, x) => s + x.a.mfe, 0) / rows.length : null,
-      est: rows.filter((x) => x.a.missedEst !== null).reduce((s, x) => s + x.a.missedEst, 0),
-      nEst: rows.filter((x) => x.a.missedEst !== null).length,
       rows,
     };
   }

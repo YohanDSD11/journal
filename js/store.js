@@ -4,7 +4,28 @@
   const KEY = 'jt:v2', KEY_V1 = 'jt:v1', KEY_SET = 'jt:set';
   const DEF_ASSETS = ['XAUUSD', 'NAS100', 'GER40', 'DOWJONES', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD'];
   const DEF_CONFS = ['Zone d\'inducement', 'IPA', 'Support', 'Résistance'];
-  const DEF_MOTIFS = ['Peur de perdre le gain latent', 'Annonce / news', 'Zone ou structure cassée', 'Fin de session', 'Gestion trop prudente', 'Autre'];
+  const DEF_MOTIFS = [
+    'Sécurisation après une impulsion',
+    'Protection après un mouvement favorable',
+    'Approche d\'une zone technique',
+    'Protection avant une annonce économique',
+    'Autre',
+  ];
+  const OLD_DEF_MOTIFS = ['Peur de perdre le gain latent', 'Annonce / news', 'Zone ou structure cassée', 'Fin de session', 'Gestion trop prudente', 'Autre'];
+  const DEF_SESSIONS = [
+    { name: 'Asie', start: '00:00', end: '07:59' },
+    { name: 'Londres', start: '08:00', end: '12:59' },
+    { name: 'New York', start: '13:00', end: '17:59' },
+    { name: 'Soir / Hors session', start: '18:00', end: '23:59' },
+  ];
+
+  const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+  function normSessions(arr) {
+    if (!Array.isArray(arr) || !arr.length) return DEF_SESSIONS.map((x) => Object.assign({}, x));
+    const ok = arr.filter((x) => x && x.name && /^\d{2}:\d{2}$/.test(x.start) && /^\d{2}:\d{2}$/.test(x.end))
+      .map((x) => ({ name: String(x.name).trim(), start: x.start, end: x.end }));
+    return ok.length ? ok : DEF_SESSIONS.map((x) => Object.assign({}, x));
+  }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const now = () => Date.now();
@@ -15,7 +36,7 @@
   const saveSettings = () => localStorage.setItem(KEY_SET, JSON.stringify(settings));
 
   /* ---------- Données ---------- */
-  let data = { v: 2, trades: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), motifs: DEF_MOTIFS.slice(), cfgUa: 0, tomb: {} };
+  let data = { v: 2, trades: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), motifs: DEF_MOTIFS.slice(), sessions: normSessions(null), tzShift: 0, cfgUa: 0, tomb: {} };
 
   function numOrNull(v) { const n = JT.calc.num(v); return n === null ? null : n; }
   function normTrade(t) {
@@ -25,8 +46,8 @@
       pt: Array.isArray(t.pt) ? t.pt : [], be: !!t.be, bo: t.be ? t.bo || 'v' : null,
       c: Array.isArray(t.c) ? t.c : [], pl: t.pl === true ? true : t.pl === false ? false : null,
       im: Array.isArray(t.im) ? t.im : [], nt: t.nt || '', demo: !!t.demo, ua: t.ua || 0,
-      // Potentiel non réalisé (n'entre jamais dans le R réalisé)
-      mfe: numOrNull(t.mfe), rp: numOrNull(t.rp), mo: t.mo || '', pp: t.pp === 'oui' || t.pp === 'non' ? t.pp : '', an: t.an || '',
+      // Décision de mise à BE et potentiel objectif (jamais comptés dans le R réalisé)
+      beR: t.be ? numOrNull(t.beR) : null, mfe: numOrNull(t.mfe), mo: t.be ? (t.mo || '') : '', an: t.be ? (t.an || '') : '',
     };
   }
 
@@ -42,7 +63,9 @@
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.conf || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
-      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = j.motifs;
+      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = sameList(j.motifs, OLD_DEF_MOTIFS) ? DEF_MOTIFS.slice() : j.motifs;
+      data.sessions = normSessions(j.sessions);
+      data.tzShift = isFinite(+j.tzShift) ? +j.tzShift : 0;
       data.cfgUa = j.cfgUa || 0;
       data.tomb = j.tomb || {};
       if (migrated) {
@@ -62,13 +85,15 @@
   }
 
   const S = {
-    uid, DEF_ASSETS, DEF_CONFS,
+    uid, DEF_ASSETS, DEF_CONFS, DEF_MOTIFS, DEF_SESSIONS,
     get settings() { return settings; },
     saveSettings,
     get trades() { return data.trades; },
     get assets() { return data.assets; },
     get confs() { return data.confs; },
     get motifs() { return data.motifs; },
+    get sessions() { return data.sessions; },
+    get tzShift() { return data.tzShift || 0; },
     getTrade: (id) => data.trades.find((t) => t.id === id),
     saveTrade(t) {
       t = normTrade(t);
@@ -87,8 +112,12 @@
       data.tomb[id] = now();
       changed();
     },
-    setConfig(assets, confs, motifs) {
-      data.assets = assets; data.confs = confs; if (motifs) data.motifs = motifs; data.cfgUa = now(); changed();
+    setConfig(assets, confs, motifs, sessions, tzShift) {
+      data.assets = assets; data.confs = confs;
+      if (motifs) data.motifs = motifs;
+      if (sessions) data.sessions = normSessions(sessions);
+      if (tzShift !== undefined) data.tzShift = isFinite(+tzShift) ? +tzShift : 0;
+      data.cfgUa = now(); changed();
     },
     /* Remplacement complet (restauration) */
     replaceAll(j) {
@@ -101,7 +130,9 @@
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
-      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = j.motifs;
+      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = sameList(j.motifs, OLD_DEF_MOTIFS) ? DEF_MOTIFS.slice() : j.motifs;
+      if (j.sessions) data.sessions = normSessions(j.sessions);
+      if (j.tzShift !== undefined) data.tzShift = isFinite(+j.tzShift) ? +j.tzShift : 0;
       data.cfgUa = t0;
       changed();
     },
@@ -112,7 +143,7 @@
       changed();
     },
     exportJSON() {
-      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, motifs: data.motifs, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }) }, null, 1);
+      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, motifs: data.motifs, sessions: data.sessions, tzShift: data.tzShift, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }) }, null, 1);
     },
 
     /* ----- pour la synchronisation ----- */
@@ -120,7 +151,7 @@
       const m = {};
       data.trades.forEach((t) => (m['trade:' + t.id] = { kind: 'trade', id: t.id, ua: t.ua || 0, del: false, data: t }));
       Object.keys(data.tomb).forEach((id) => (m['trade:' + id] = { kind: 'trade', id, ua: data.tomb[id], del: true, data: null }));
-      m['config:main'] = { kind: 'config', id: 'main', ua: data.cfgUa || 0, del: false, data: { assets: data.assets, confs: data.confs, motifs: data.motifs } };
+      m['config:main'] = { kind: 'config', id: 'main', ua: data.cfgUa || 0, del: false, data: { assets: data.assets, confs: data.confs, motifs: data.motifs, sessions: data.sessions, tzShift: data.tzShift } };
       return m;
     },
     applyRemote(items) {
@@ -139,7 +170,9 @@
         } else if (it.kind === 'config' && it.data) {
           if (Array.isArray(it.data.assets)) data.assets = it.data.assets;
           if (Array.isArray(it.data.confs)) data.confs = it.data.confs;
-          if (Array.isArray(it.data.motifs)) data.motifs = it.data.motifs;
+          if (Array.isArray(it.data.motifs)) data.motifs = sameList(it.data.motifs, OLD_DEF_MOTIFS) ? DEF_MOTIFS.slice() : it.data.motifs;
+          if (it.data.sessions) data.sessions = normSessions(it.data.sessions);
+          if (it.data.tzShift !== undefined) data.tzShift = isFinite(+it.data.tzShift) ? +it.data.tzShift : 0;
           data.cfgUa = it.ua;
         }
       });
