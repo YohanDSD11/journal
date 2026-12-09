@@ -4,10 +4,11 @@
   const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.3.4';
+  const APP_VERSION = '1.3.5';
   const THEMES = [
     { id: 'taupe', short: 'Taupe', name: 'Taupe & Crème', desc: 'Style d\'origine · chaleureux & éditorial', meta: '#f1eeeb', sw: ['#74655c', '#f1eeeb', '#cdeccf'] },
     { id: 'apple', short: 'Apple', name: 'Apple iOS', desc: 'Verre clair, bleu iOS & contraste net', meta: '#ffffff', sw: ['#f2f2f7', '#ffffff', '#007aff'] },
+    { id: 'apple_dark', short: 'Apple Sombre', name: 'Apple Sombre', desc: 'Noir OLED iOS · verre sombre & bleu vif', meta: '#1c1c1e', sw: ['#000000', '#1c1c1e', '#0a84ff'] },
     { id: 'obsidian', short: 'Obsidian', name: 'Obsidian Pro', desc: 'Sombre terminal · or, menthe & zéro fatigue', meta: '#080a0f', sw: ['#0b0e14', '#151a24', '#e5b869'] },
     { id: 'nordic', short: 'Nordic', name: 'Fintech Émeraude', desc: 'En-tête sapin & cartes blanches structurées', meta: '#11221d', sw: ['#f3f6f4', '#11221d', '#0f766e'] },
     { id: 'clair', short: 'Clair', name: 'Crème Clair', desc: 'Variante claire du style d\'origine', meta: '#e8e3de', sw: ['#f1eeeb', '#faf8f6', '#74655c'] },

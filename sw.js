@@ -1,7 +1,7 @@
 /* Service worker : l'app fonctionne hors ligne.
    Fichiers de l'app : on redemande toujours au réseau (revalidation), le cache ne sert qu'en l'absence de réseau. */
-const CACHE = 'jt-shell-v9';
-const V = '1.3.4';
+const CACHE = 'jt-shell-v10';
+const V = '1.3.5';
 const SHELL = [
   './', 'index.html', 'styles.css?v=' + V, 'config.js',
   'js/calc.js?v=' + V, 'js/analytics.js?v=' + V, 'js/firms.js?v=' + V, 'js/accounts.js?v=' + V,

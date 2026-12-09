@@ -4,7 +4,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 **Application en ligne :** <https://yohandsd11.github.io/journal/> · installable comme une vraie application (PWA).
 
-> État : **v1.3.4** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
+> État : **v1.3.5** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
 
 ---
 
@@ -56,7 +56,7 @@ Espace totalement **indépendant** du journal en R (les soldes ne sont jamais d�
 - **PWA** : installation sur l'écran d'accueil (iPhone, Android, ordinateur), mode **hors ligne**.
 - **Synchronisation Supabase** entre appareils (trades, configuration, captures), avec compte e-mail + mot de passe.
 - Interface mobile : barre d'onglets en bas ; champs adaptés au tactile.
-- Design d'origine conservé (`Taupe & Crème` : `#74655c` / `#f1eeeb`, **Anton**, **Pinyon Script**, **Montserrat**, vert `#cdeccf`, corail `#ffc4b5`) accompagné de **4 styles alternatifs** sélectionnables à la volée depuis l'en-tête ou **Configuration** : **Apple iOS** (verre clair & bleu iOS), **Obsidian Pro** (sombre terminal), **Fintech Émeraude** (en-tête sapin & cartes structurées) et **Crème Clair**.
+- Design d'origine conservé (`Taupe & Crème` : `#74655c` / `#f1eeeb`, **Anton**, **Pinyon Script**, **Montserrat**, vert `#cdeccf`, corail `#ffc4b5`) accompagné de **5 styles alternatifs** sélectionnables à la volée depuis l'en-tête ou **Configuration** : **Apple iOS** (verre clair & bleu iOS), **Apple Sombre** (OLED noir iOS & bleu `#0A84FF`), **Obsidian Pro** (sombre terminal), **Fintech Émeraude** (en-tête sapin & cartes structurées) et **Crème Clair**.
 
 ---
 
@@ -212,7 +212,7 @@ Les parcours complets de l'interface (bureau & mobile `390×844`, ajout/édition
 
 | Version | Nouveautés principales |
 |---|---|
-| **`v1.3.4`** | 5 styles sélectionnables (*Taupe & Crème* conservé + *Apple iOS*, *Obsidian Pro*, *Fintech Émeraude*, *Crème Clair*) et cartes « Mes comptes » enrichies (tuiles de synthèse + double jauge objectif / sécurité drawdown). |
+| **`v1.3.4` – `v1.3.5`** | 6 styles sélectionnables (*Taupe & Crème* conservé + *Apple iOS*, *Apple Sombre*, *Obsidian Pro*, *Fintech Émeraude*, *Crème Clair*) et cartes « Mes comptes » enrichies (tuiles de synthèse + double jauge objectif / sécurité drawdown). |
 | **`v1.3.3`** | Logique BE conditionnelle (distinction pose à BE / toucher du BE / issue finale ; question post-BE masquée si TP atteint ou adaptée sur autre clôture). |
 | **`v1.3.2`** | Correction et clarification des clôtures partielles multiples (R pondéré réel vs R théorique TP initial `100 %` vs R potentiel restant). |
 | **`v1.3.0` – `v1.3.1`** | Rubrique « Mes comptes » Prop Firms (offres TraderScale, solde manuel, TP/SL, phases, payouts bruts `$` et **Payout Net `€`**). |

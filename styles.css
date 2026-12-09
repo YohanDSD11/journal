@@ -56,8 +56,28 @@
   --f-script: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Montserrat', system-ui, sans-serif;
   --f-text: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Montserrat', system-ui, sans-serif;
 }
+/* Thème Apple Sombre (iOS Dark Mode OLED & haute lisibilité) */
+[data-theme='apple_dark'] {
+  color-scheme: dark;
+  --bg: #000000; --fg: #f5f5f7; --muted: #98989d;
+  --hbg: rgba(28, 28, 30, .86); --hfg: #f5f5f7;
+  --card: #1c1c1e; --card-b: rgba(255, 255, 255, .12); --line: rgba(255, 255, 255, .11);
+  --in-bg: #2c2c2e; --in-fg: #f5f5f7;
+  --gain: #30d158; --gain-bg: rgba(48, 209, 88, .18); --gain-fg: #4ade80;
+  --loss: #ff453a; --loss-bg: rgba(255, 69, 58, .19); --loss-fg: #ff6961;
+  --warn: #ff9f0a; --warn-bg: rgba(255, 159, 10, .2);
+  --zero-bg: #2c2c2e; --zero-fg: #d1d1d6;
+  --accent: #0a84ff; --accent-fg: #ffffff;
+  --soft: #2c2c2e;
+  --bw: 1px; --shadow: 0 4px 20px rgba(0, 0, 0, .5); --focus-ring: rgba(10, 132, 255, .32);
+  --radius: 22px;
+  --f-title: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Montserrat', system-ui, sans-serif;
+  --f-script: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Montserrat', system-ui, sans-serif;
+  --f-text: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Montserrat', system-ui, sans-serif;
+}
 /* Thème Obsidian Pro (sombre haute clarté, terminal trading) */
 [data-theme='obsidian'] {
+  color-scheme: dark;
   --bg: #0b0e14; --fg: #f1f5f9; --muted: #94a3b8;
   --hbg: #10141d; --hfg: #f8fafc;
   --card: #151a24; --card-b: rgba(255, 255, 255, .11); --line: rgba(255, 255, 255, .09);
@@ -296,10 +316,10 @@ details summary { cursor: pointer; font-family: var(--f-title); letter-spacing: 
 .tag.gain { background: var(--gain-bg); color: var(--gain-fg); border-color: transparent; }
 .tag.loss { background: var(--loss-bg); color: var(--loss-fg); border-color: transparent; }
 .tag.warn { background: var(--warn-bg); color: #78350f; border-color: transparent; }
-[data-theme='obsidian'] .tag.warn { color: var(--warn); }
+[data-theme='obsidian'] .tag.warn, [data-theme='apple_dark'] .tag.warn { color: var(--warn); }
 
 /* ---- Sélecteur de styles ---- */
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .theme-opt { text-align: left; border: var(--bw) solid var(--line); background: var(--soft); border-radius: 16px; padding: 12px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color .15s, transform .15s; color: var(--fg); }
 .theme-opt:hover { border-color: var(--fg); }
 .theme-opt.on { border: 2px solid var(--accent); background: var(--card); box-shadow: 0 0 0 2px var(--focus-ring); }
@@ -308,28 +328,29 @@ details summary { cursor: pointer; font-family: var(--f-title); letter-spacing: 
 .theme-opt .tn { font-weight: 700; font-size: 13px; }
 .theme-opt .td { font-size: 11px; color: var(--fg); opacity: .78; line-height: 1.3; }
 
-/* ---- Styles modernes : typographie & surfaces (Apple, Obsidian, Nordic) ---- */
-[data-theme='apple'] .top { border-bottom: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+/* ---- Styles modernes : typographie & surfaces (Apple, Apple Sombre, Obsidian, Nordic) ---- */
+[data-theme='apple'] .top, [data-theme='apple_dark'] .top { border-bottom: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 [data-theme='obsidian'] .top, [data-theme='nordic'] .top { border-bottom: 1px solid var(--line); }
-[data-theme='apple'] .page-title, [data-theme='obsidian'] .page-title, [data-theme='nordic'] .page-title { font-weight: 800; text-transform: none; letter-spacing: -.03em; font-size: clamp(30px, 6vw, 52px); }
-[data-theme='apple'] .page-script, [data-theme='obsidian'] .page-script, [data-theme='nordic'] .page-script { font-size: clamp(14px, 2.8vw, 17px); font-weight: 500; letter-spacing: .01em; opacity: .72; margin-top: 6px; }
+[data-theme='apple'] .page-title, [data-theme='apple_dark'] .page-title, [data-theme='obsidian'] .page-title, [data-theme='nordic'] .page-title { font-weight: 800; text-transform: none; letter-spacing: -.03em; font-size: clamp(30px, 6vw, 52px); }
+[data-theme='apple'] .page-script, [data-theme='apple_dark'] .page-script, [data-theme='obsidian'] .page-script, [data-theme='nordic'] .page-script { font-size: clamp(14px, 2.8vw, 17px); font-weight: 500; letter-spacing: .01em; opacity: .72; margin-top: 6px; }
 [data-theme='apple'] .card h3, [data-theme='apple'] .h3,
+[data-theme='apple_dark'] .card h3, [data-theme='apple_dark'] .h3,
 [data-theme='obsidian'] .card h3, [data-theme='obsidian'] .h3,
 [data-theme='nordic'] .card h3, [data-theme='nordic'] .h3 { font-weight: 700; text-transform: none; letter-spacing: -.015em; font-size: 17px; }
-[data-theme='apple'] .nav button, [data-theme='obsidian'] .nav button, [data-theme='nordic'] .nav button { font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 13px; padding: 8px 16px; }
-[data-theme='apple'] .btn, [data-theme='obsidian'] .btn, [data-theme='nordic'] .btn { font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; border-width: 1.5px; }
-[data-theme='apple'] .kpi .k, [data-theme='obsidian'] .kpi .k, [data-theme='nordic'] .kpi .k { font-weight: 600; letter-spacing: .04em; font-size: 11px; }
-[data-theme='apple'] .kpi .v, [data-theme='obsidian'] .kpi .v, [data-theme='nordic'] .kpi .v,
-[data-theme='apple'] .big-r, [data-theme='obsidian'] .big-r, [data-theme='nordic'] .big-r { font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-[data-theme='apple'] .trade-h .t1, [data-theme='obsidian'] .trade-h .t1, [data-theme='nordic'] .trade-h .t1 { font-weight: 700; letter-spacing: -.01em; font-size: 18px; }
-[data-theme='apple'] .res, [data-theme='obsidian'] .res, [data-theme='nordic'] .res { font-weight: 700; font-size: 15px; padding: 5px 14px; font-variant-numeric: tabular-nums; }
-[data-theme='apple'] .summary b, [data-theme='obsidian'] .summary b, [data-theme='nordic'] .summary b,
-[data-theme='apple'] .preview b, [data-theme='obsidian'] .preview b, [data-theme='nordic'] .preview b { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
-[data-theme='apple'] td, [data-theme='obsidian'] td, [data-theme='nordic'] td { font-variant-numeric: tabular-nums; }
-[data-theme='apple'] .tabbar { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
-[data-theme='apple'] .tabbar button.on, [data-theme='obsidian'] .tabbar button.on { color: var(--accent); opacity: 1; }
+[data-theme='apple'] .nav button, [data-theme='apple_dark'] .nav button, [data-theme='obsidian'] .nav button, [data-theme='nordic'] .nav button { font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 13px; padding: 8px 16px; }
+[data-theme='apple'] .btn, [data-theme='apple_dark'] .btn, [data-theme='obsidian'] .btn, [data-theme='nordic'] .btn { font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 14px; border-width: 1.5px; }
+[data-theme='apple'] .kpi .k, [data-theme='apple_dark'] .kpi .k, [data-theme='obsidian'] .kpi .k, [data-theme='nordic'] .kpi .k { font-weight: 600; letter-spacing: .04em; font-size: 11px; }
+[data-theme='apple'] .kpi .v, [data-theme='apple_dark'] .kpi .v, [data-theme='obsidian'] .kpi .v, [data-theme='nordic'] .kpi .v,
+[data-theme='apple'] .big-r, [data-theme='apple_dark'] .big-r, [data-theme='obsidian'] .big-r, [data-theme='nordic'] .big-r { font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+[data-theme='apple'] .trade-h .t1, [data-theme='apple_dark'] .trade-h .t1, [data-theme='obsidian'] .trade-h .t1, [data-theme='nordic'] .trade-h .t1 { font-weight: 700; letter-spacing: -.01em; font-size: 18px; }
+[data-theme='apple'] .res, [data-theme='apple_dark'] .res, [data-theme='obsidian'] .res, [data-theme='nordic'] .res { font-weight: 700; font-size: 15px; padding: 5px 14px; font-variant-numeric: tabular-nums; }
+[data-theme='apple'] .summary b, [data-theme='apple_dark'] .summary b, [data-theme='obsidian'] .summary b, [data-theme='nordic'] .summary b,
+[data-theme='apple'] .preview b, [data-theme='apple_dark'] .preview b, [data-theme='obsidian'] .preview b, [data-theme='nordic'] .preview b { font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+[data-theme='apple'] td, [data-theme='apple_dark'] td, [data-theme='obsidian'] td, [data-theme='nordic'] td { font-variant-numeric: tabular-nums; }
+[data-theme='apple'] .tabbar, [data-theme='apple_dark'] .tabbar { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+[data-theme='apple'] .tabbar button.on, [data-theme='apple_dark'] .tabbar button.on, [data-theme='obsidian'] .tabbar button.on { color: var(--accent); opacity: 1; }
 [data-theme='nordic'] .tabbar button.on { color: #34d399; opacity: 1; }
-[data-theme='obsidian'] .tabbar button { color: var(--fg); }
+[data-theme='obsidian'] .tabbar button, [data-theme='apple_dark'] .tabbar button { color: var(--fg); }
 [data-theme='taupe'] .theme-opt { background: rgba(241, 238, 235, .07); }
 [data-theme='taupe'] .theme-opt.on { background: rgba(241, 238, 235, .16); }
 @media (max-width: 760px) {
