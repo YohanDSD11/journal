@@ -4,7 +4,7 @@
   const { calc, store, sync } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.1.1';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -557,7 +557,7 @@
             const ks = await caches.keys();
             await Promise.all(ks.filter((k) => k !== 'jt-fonts').map((k) => caches.delete(k)));
             // Rafraîchit aussi le cache HTTP du navigateur
-            await Promise.all(['./', 'index.html', 'styles.css', 'config.js', 'js/calc.js', 'js/store.js', 'js/sync.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+            await Promise.all(['./', 'index.html', 'styles.css?v=' + APP_VERSION, 'config.js', 'js/calc.js?v=' + APP_VERSION, 'js/store.js?v=' + APP_VERSION, 'js/sync.js?v=' + APP_VERSION, 'js/demo.js?v=' + APP_VERSION, 'js/app.js?v=' + APP_VERSION, 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
           } catch (e) {}
           location.reload();
         })();
