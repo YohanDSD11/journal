@@ -173,5 +173,52 @@ const pf = ac.portfolioStats([acc1, acc2]);
 eq('Portfolio payouts brut inclut tout', pf.totalPayout, 3250);
 eq('Portfolio payouts net inclut tout', pf.totalPayoutNet, 1990);
 eq('Portfolio TP total', pf.totalTp, 7);
+// --- Clôtures partielles multiples & séparation des 3 R ---
+// 1. Partiel + reste au TP initial : ne jamais confondre +3R théorique avec +2R réalisé
+const ptTp = c.analyze({ en: 100, st: 99, tp: 103, pt: [{ p: 50, x: 101 }], ex: 103 });
+eq('Partiel+TP : R théorique TP initial = 3', ptTp.rTp, 3);
+eq('Partiel+TP : R réellement réalisé = 2', ptTp.rReal, 2);
+eq('Partiel+TP : R partiel = 0.5', ptTp.rPart, 0.5);
+eq('Partiel+TP : sortie finale pondérée = 1.5', ptTp.rExitWeighted, 1.5);
+eq('Partiel+TP : R potentiel restant = 1.5', ptTp.rTpRest, 1.5);
+eq('Partiel+TP : total projeté TP = 2', ptTp.rTpProjected, 2);
+// 2. Clôtures partielles multiples successives (40% @ +1R, 30% @ +2R, reste 30% @ TP +4R)
+const ptMulti = c.analyze({ en: 100, st: 99, tp: 104, pt: [{ p: 40, x: 101 }, { p: 30, x: 102 }], ex: 104, mfe: 4 });
+eq('Multi-partiels : R théorique TP initial = 4', ptMulti.rTp, 4);
+eq('Multi-partiels : R partiels cumulés = 1.0', ptMulti.rPart, 1.0);
+eq('Multi-partiels : R sortie 30% = 1.2', ptMulti.rExitWeighted, 1.2);
+eq('Multi-partiels : R réellement réalisé = 2.2', ptMulti.rReal, 2.2);
+eq('Multi-partiels : R potentiel restant au pic = 1.2', ptMulti.rRestMfe, 1.2);
+// 3. Trois partiels + perte sur le reste (25%@+1R, 25%@+2R, 25%@+3R, 25%@-1R = +1.25R)
+const pt3Loss = c.analyze({ en: 100, st: 99, tp: 104, pt: [{ p: 25, x: 101 }, { p: 25, x: 102 }, { p: 25, x: 103 }], ex: 99 });
+eq('3 partiels + SL reste : rReal = 1.25', pt3Loss.rReal, 1.25);
+eq('3 partiels + SL reste : reste = 25%', pt3Loss.restPct, 25);
+// 4. Trade ouvert avec 2 partiels (40%@+1R, 20%@+2R, reste 40%, TP +3R)
+const ptOpen = c.analyze({ en: 100, st: 99, tp: 103, pt: [{ p: 40, x: 101 }, { p: 20, x: 102 }] });
+eq('Ouvert multi-partiels : closed false', ptOpen.closed, false);
+eq('Ouvert multi-partiels : rReal null', ptOpen.rReal, null);
+eq('Ouvert multi-partiels : rNow encaissé = 0.8', ptOpen.rNow, 0.8);
+eq('Ouvert multi-partiels : R théorique TP initial = 3', ptOpen.rTp, 3);
+eq('Ouvert multi-partiels : R potentiel restant au TP = 1.2', ptOpen.rTpRest, 1.2);
+eq('Ouvert multi-partiels : total projeté TP = 2.0', ptOpen.rTpProjected, 2.0);
+// 5. 100% clôturé en 3 partiels même si ex est renseigné : aucun double comptage
+const ptFull100 = c.analyze({ en: 100, st: 99, tp: 104, pt: [{ p: 50, x: 101 }, { p: 25, x: 102 }, { p: 25, x: 103 }], ex: 104 });
+eq('100% partiels ignore ex : rest = 0', ptFull100.rest, 0);
+eq('100% partiels ignore ex : rExitWeighted = 0', ptFull100.rExitWeighted, 0);
+eq('100% partiels ignore ex : rReal = 1.75', ptFull100.rReal, 1.75);
+// 6. Short avec partiel + TP
+const ptShort = c.analyze({ en: 100, st: 102, tp: 94, pt: [{ p: 50, x: 98 }], ex: 94 });
+eq('Short partiel+TP : rTp = 3', ptShort.rTp, 3);
+eq('Short partiel+TP : rReal = 2', ptShort.rReal, 2);
+// 7. Agrégation stats globales sur trades mixtes (avec/sans partiels + ouvert exclu des clôturés)
+const mixStats = c.stats([
+  { id: 'a', d: '2026-01-01', en: 100, st: 99, tp: 103, pt: [{ p: 50, x: 101 }], ex: 103 }, // +2.0
+  { id: 'b', d: '2026-01-02', en: 100, st: 99, tp: 104, pt: [{ p: 40, x: 101 }, { p: 30, x: 102 }], ex: 104 }, // +2.2
+  { id: 'c', d: '2026-01-03', en: 100, st: 99, ex: 99 }, // -1.0
+  { id: 'd', d: '2026-01-04', en: 100, st: 99, tp: 103, pt: [{ p: 50, x: 101 }] }, // ouvert (+0.5 encaissé, non clôturé)
+]);
+eq('Stats mixtes total = 3.2', mixStats.total, 3.2);
+eq('Stats mixtes avg = 1.0667', Number(mixStats.avg.toFixed(4)), 1.0667);
+eq('Stats mixtes open = 1', mixStats.open, 1);
 document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
 </script>

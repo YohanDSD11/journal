@@ -4,7 +4,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 **Application en ligne :** <https://yohandsd11.github.io/journal/> · installable comme une vraie application (PWA).
 
-> État : **v1.3.1** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
+> État : **v1.3.2** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
 
 ---
 
@@ -56,7 +56,7 @@ Distingue clairement le **résultat réellement encaissé**, la **décision de s
 | Sens | Déduit de l'entrée par rapport au stop (entrée au-dessus du stop = long). |
 | R d'un prix | `(prix − entrée) × sens ÷ |entrée − stop|` |
 | Trade clôturé | Une sortie finale est renseignée **ou** les partiels totalisent 100 %. |
-| R réalisé | Somme des partiels (`% de la position × R au prix du partiel`) + reste de la position × R à la sortie finale. |
+| R réalisé | Somme pondérée des partiels (`% de la position initiale × R au prix du partiel`) + volume restant × R à la sortie finale (plafonné à 100 % cumulés). L'interface distingue toujours **R théorique du TP initial (100 %)**, **R réellement réalisé** et **R potentiel restant**. |
 | Résultat | Gagnant au-dessus de +0,005 R, perdant en dessous de −0,005 R, à zéro sinon. |
 | Taux de réussite | Gagnants ÷ tous les trades clôturés. |
 | Profit factor | Somme des R gagnants ÷ somme des R perdants en valeur absolue. |

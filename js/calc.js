@@ -30,18 +30,42 @@
     const out = { valid: valid(t), closed: false, res: null, rReal: null };
     if (!out.valid) return out;
     out.dir = dir(t);
-    const pts = (t.pt || []).filter((q) => num(q.p) !== null && num(q.x) !== null);
-    const sum = pts.reduce((a, q) => a + num(q.p), 0);
-    const rPart = pts.reduce((a, q) => a + (num(q.p) / 100) * rOf(t, q.x), 0);
-    const rest = Math.max(0, 1 - sum / 100);
+    const pts = (t.pt || []).filter((q) => num(q.p) !== null && num(q.x) !== null && num(q.p) > 0);
+    let usedPct = 0;
+    let rPart = 0;
+    const parts = [];
+    pts.forEach((q) => {
+      const rawP = num(q.p);
+      // Plafonne le volume cumulé à 100 % pour éviter tout double comptage
+      const p = Math.max(0, Math.min(rawP, 100 - usedPct));
+      usedPct += p;
+      const x = num(q.x);
+      const rPrice = rOf(t, x);
+      const rWeighted = (p / 100) * rPrice;
+      rPart += rWeighted;
+      parts.push({ p, rawP, x, rPrice, rWeighted });
+    });
+    const sum = usedPct;
+    const rest = sum >= 100 - 1e-9 ? 0 : Math.max(0, 1 - sum / 100);
     const ex = num(t.ex);
-    out.rPart = rPart;
+    out.hasPartials = parts.length > 0;
+    out.parts = parts;
+    out.sumPct = sum;
     out.rest = rest;
+    out.restPct = Math.round(rest * 10000) / 100;
+    out.rPart = rPart;
+    // R théorique du TP initial (100 % de la position initiale jusqu'au TP)
     out.rTp = num(t.tp) !== null ? rOf(t, t.tp) : null;
+    // R potentiel restant (ce que la part restante peut rapporter au TP / total projeté)
+    out.rTpRest = out.rTp !== null ? rest * out.rTp : null;
+    out.rTpProjected = out.rTp !== null ? rPart + out.rTpRest : null;
+    out.rExitPrice = ex !== null ? rOf(t, ex) : null;
+    out.rExitWeighted = ex !== null ? rest * out.rExitPrice : null;
     out.closed = ex !== null || sum >= 100 - 1e-9;
-    out.rNow = rPart + (ex !== null ? rest * rOf(t, ex) : 0); // R déjà encaissé
+    // R réellement réalisé = somme pondérée des partiels + clôture finale pondérée
+    out.rNow = rPart + (out.rExitWeighted !== null ? out.rExitWeighted : 0);
     if (out.closed) {
-      out.rReal = rPart + (ex !== null ? rest * rOf(t, ex) : 0);
+      out.rReal = out.rNow;
       out.res = out.rReal > EPS ? 'win' : out.rReal < -EPS ? 'loss' : 'zero';
     }
     // Potentiel non réalisé (jamais ajouté au R réalisé)
@@ -49,12 +73,15 @@
     out.beR = t.be ? num(t.beR) : null;
     // R manqué au pic = R max − gain encaissé (une perte ne compte pas : base 0)
     out.missedPeak = out.closed && out.mfe !== null ? Math.max(0, out.mfe - Math.max(0, out.rReal)) : null;
+    // Potentiel max attribuable à la partie restante seule
+    out.rRestMfe = out.mfe !== null ? rest * out.mfe : null;
+    out.rTotalMfeWithPartials = out.mfe !== null ? rPart + out.rRestMfe : null;
     // Analyse BE : distingue la décision (SL déplacé à BE) de la sortie effective à BE
     out.be = null;
     if (t.be) {
       const be = { bo: t.bo || 'v', missed: 0, saved: 0, counted: false, beR: out.beR, outcome: 'open', closedAtBe: false };
       if (out.closed) {
-        const restAtBe = rest > 1e-9 && ex !== null && Math.abs(rOf(t, ex)) <= EPS;
+        const restAtBe = rest > 1e-9 && ex !== null && Math.abs(out.rExitPrice) <= EPS;
         if (!pts.length && Math.abs(out.rReal) <= EPS) be.outcome = 'be_pure';
         else if (pts.length && restAtBe) be.outcome = 'be_partial';
         else be.outcome = 'continued';

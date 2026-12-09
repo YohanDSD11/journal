@@ -4,7 +4,7 @@
   const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.3.1';
+  const APP_VERSION = '1.3.2';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -50,7 +50,7 @@
   };
   const resBadge = (a) => {
     if (!a.valid) return '<span class="res open">INVALIDE</span>';
-    if (!a.closed) return '<span class="res open">OUVERT' + (Math.abs(a.rNow) > EPS ? ' · ' + fmtR(a.rNow) : '') + '</span>';
+    if (!a.closed) return '<span class="res open">OUVERT' + (a.hasPartials || Math.abs(a.rNow) > EPS ? ' · encaissé ' + fmtR(a.rNow) : '') + '</span>';
     return '<span class="res ' + a.res + '">' + fmtR(a.rReal) + '</span>';
   };
 
@@ -156,7 +156,25 @@
 
   function tradeCard(t) {
     const a = analyze(t);
-    const pt = (t.pt || []).map((q) => (num(q.p) || 0) + ' % à ' + fmtPrice(q.x) + (a.valid ? ' (' + fmtR(calc.rOf(t, q.x)) + ')' : '')).join(' · ');
+    const pt = a.valid && a.hasPartials
+      ? a.parts.map((q) => fmt(q.p) + ' % à ' + fmtPrice(q.x) + ' → <b>' + fmtR(q.rWeighted) + '</b> <span class="muted">(niveau ' + fmtR(q.rPrice) + ')</span>').join(' · ')
+      : (t.pt || []).map((q) => (num(q.p) || 0) + ' % à ' + fmtPrice(q.x) + (a.valid ? ' (' + fmtR(calc.rOf(t, q.x)) + ')' : '')).join(' · ');
+    let ptSum = '';
+    if (a.valid && a.hasPartials) {
+      const bits = [];
+      if (a.closed) {
+        bits.push('R réellement réalisé : <b class="' + cls(a.rReal) + '">' + fmtR(a.rReal) + '</b>');
+      } else {
+        bits.push('R encaissé : <b class="' + cls(a.rNow) + '">' + fmtR(a.rNow) + '</b> (' + fmt(a.restPct) + ' % restants)');
+      }
+      if (a.rTp !== null) {
+        bits.push('R théorique TP initial (100 %) : ' + fmtR(a.rTp));
+        if (a.rest > 1e-9) {
+          bits.push('R potentiel restant (' + fmt(a.restPct) + ' % au TP) : <b>' + fmtR(a.rTpRest) + '</b>' + (!a.closed ? ' (projeté : ' + fmtR(a.rTpProjected) + ')' : ''));
+        }
+      }
+      ptSum = '<div class="note"><b>Synthèse partiels</b> — ' + bits.join(' · ') + '</div>';
+    }
     let be = '';
     if (t.be && a.be) {
       const bo = t.bo || 'v';
@@ -172,14 +190,15 @@
     let pot = '';
     if (a.valid && a.mfe !== null) {
       pot = '<div class="note pot"><b>Potentiel</b> (non réalisé, pas une perte) — pic <b>' + fmtR(a.mfe) + '</b>' +
-        (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') + '</div>';
+        (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') +
+        (a.hasPartials && a.rest > 1e-9 ? ' · potentiel restant au pic (' + fmt(a.restPct) + ' %) : <b>' + fmtR(a.rRestMfe) + '</b>' : '') + '</div>';
     }
     return '<div class="trade"><div class="trade-h"><div><div class="t1">' + esc(t.s || '?') + ' <span class="tag">' + (a.valid ? (a.dir > 0 ? 'LONG' : 'SHORT') : '?') + '</span>' + (t.demo ? ' <span class="tag">démo</span>' : '') + '</div>' +
       '<div class="t2">' + fmtDate(t.d) + (t.h ? ' · ' + esc(t.h) : '') + '</div></div>' + resBadge(a) + '</div>' +
       '<div class="nums"><div>Entrée<b>' + fmtPrice(t.en) + '</b></div><div>Stop initial<b>' + fmtPrice(t.st) + '</b></div>' +
-      '<div>TP<b>' + fmtPrice(t.tp) + (a.rTp !== null && a.rTp !== undefined ? ' <span class="muted" style="font-weight:400">(' + fmtR(a.rTp) + ')</span>' : '') + '</b></div>' +
-      '<div>Sortie finale<b>' + fmtPrice(t.ex) + (a.valid && num(t.ex) !== null ? ' <span class="muted" style="font-weight:400">(' + fmtR(calc.rOf(t, t.ex)) + ')</span>' : '') + '</b></div></div>' +
-      (pt ? '<div class="note"><b>Partiels</b> — ' + pt + '</div>' : '') + be + pot +
+      '<div>' + (a.hasPartials ? 'TP initial (100 %)' : 'TP') + '<b>' + fmtPrice(t.tp) + (a.rTp !== null && a.rTp !== undefined ? ' <span class="muted" style="font-weight:400">(' + (a.hasPartials ? 'théor. ' : '') + fmtR(a.rTp) + ')</span>' : '') + '</b></div>' +
+      '<div>Sortie finale<b>' + fmtPrice(t.ex) + (a.valid && num(t.ex) !== null ? ' <span class="muted" style="font-weight:400">(' + (a.hasPartials ? (a.rest > 1e-9 ? fmt(a.restPct) + ' % : ' + fmtR(a.rExitWeighted) + ' · prix ' + fmtR(a.rExitPrice) : '0 % restant') : fmtR(a.rExitPrice)) + ')</span>' : '') + '</b></div></div>' +
+      (pt ? '<div class="note"><b>Partiels' + (a.valid && a.hasPartials ? ' (' + fmt(a.sumPct) + ' % → ' + fmtR(a.rPart) + ')' : '') + '</b> — ' + pt + '</div>' : '') + ptSum + be + pot +
       '<div class="chips" style="margin-top:10px">' + (t.c || []).map((c) => '<span class="chip static">' + esc(c) + '</span>').join('') +
       (t.pl === true ? '<span class="chip static">✓ conforme au plan</span>' : t.pl === false ? '<span class="chip static">✗ hors plan</span>' : '') + '</div>' +
       (t.nt ? '<div class="note">' + esc(t.nt) + '</div>' : '') +
@@ -217,12 +236,25 @@
   function previewHtml() {
     const d = ui.draft, a = analyze(draftTrade(d));
     if (!a.valid) return 'Renseigne l\'entrée et le stop (différents) pour voir le calcul en direct.';
+    const rawSum = calc.partialsPct(draftTrade(d));
     let h = 'Sens : <b>' + (a.dir > 0 ? 'LONG' : 'SHORT') + '</b>';
-    if (a.rTp !== null) h += ' · R au TP : <b class="' + cls(a.rTp) + '">' + fmtR(a.rTp) + '</b>';
-    if (a.closed) h += ' · R réalisé : <b class="' + cls(a.rReal) + '">' + fmtR(a.rReal) + '</b> (' + (a.res === 'win' ? 'gagnant' : a.res === 'loss' ? 'perdant' : 'à zéro') + ')';
-    else h += ' · <b>Trade ouvert</b>' + (Math.abs(a.rNow) > EPS ? ' (R encaissé : ' + fmtR(a.rNow) + ')' : '');
+    if (a.hasPartials) {
+      if (rawSum > 100 + 1e-9) h += ' · <b class="loss">Attention : total partiels ' + fmt(rawSum) + ' % (> 100 %)</b>';
+      if (a.rTp !== null) h += '<br>R théorique TP initial (100 %) : <b class="' + cls(a.rTp) + '">' + fmtR(a.rTp) + '</b>';
+      if (a.closed) {
+        h += '<br>R réellement réalisé : <b class="' + cls(a.rReal) + '">' + fmtR(a.rReal) + '</b> (' + (a.res === 'win' ? 'gagnant' : a.res === 'loss' ? 'perdant' : 'à zéro') + ' · partiels ' + fmtR(a.rPart) + (a.rExitWeighted !== null && a.rest > 1e-9 ? ' + sortie sur ' + fmt(a.restPct) + ' % : ' + fmtR(a.rExitWeighted) : '') + ')';
+        if (a.rTpRest !== null && a.rest > 1e-9) h += '<br>R potentiel restant (' + fmt(a.restPct) + ' % au TP) : <b>' + fmtR(a.rTpRest) + '</b> (total avec partiels si TP : ' + fmtR(a.rTpProjected) + ')';
+      } else {
+        h += '<br>R réellement réalisé (encaissé sur ' + fmt(a.sumPct) + ' %) : <b class="' + cls(a.rNow) + '">' + fmtR(a.rNow) + '</b> · <b>Trade ouvert</b> (' + fmt(a.restPct) + ' % restants)';
+        if (a.rTpRest !== null) h += '<br>R potentiel restant (' + fmt(a.restPct) + ' % au TP) : <b class="' + cls(a.rTpRest) + '">' + fmtR(a.rTpRest) + '</b> (total projeté au TP : ' + fmtR(a.rTpProjected) + ')';
+      }
+    } else {
+      if (a.rTp !== null) h += ' · R théorique TP (100 %) : <b class="' + cls(a.rTp) + '">' + fmtR(a.rTp) + '</b>';
+      if (a.closed) h += ' · R réalisé : <b class="' + cls(a.rReal) + '">' + fmtR(a.rReal) + '</b> (' + (a.res === 'win' ? 'gagnant' : a.res === 'loss' ? 'perdant' : 'à zéro') + ')';
+      else h += ' · <b>Trade ouvert</b>';
+    }
     if (a.be && a.be.counted) h += '<br>' + (a.be.bo === 'tp' ? 'R raté par le BE : <b class="loss">' + fmtR(a.be.missed, false) + '</b>' : 'R sauvé par le BE : <b class="gain">' + fmtR(a.be.saved) + '</b>');
-    if (a.closed && a.missedPeak !== null) h += '<br>Potentiel non réalisé (au pic) : <b>' + fmtR(a.missedPeak, false) + '</b> <span class="hint">— ce n\'est pas une perte</span>';
+    if (a.closed && a.missedPeak !== null) h += '<br>Potentiel non réalisé (au pic) : <b>' + fmtR(a.missedPeak, false) + '</b>' + (a.hasPartials && a.rest > 1e-9 ? ' (part restante au pic : ' + fmtR(a.rRestMfe) + ')' : '') + ' <span class="hint">— ce n\'est pas une perte</span>';
     return h;
   }
 
@@ -241,7 +273,8 @@
       '<div class="row r4">' + inp('en', 'Entrée') + inp('st', 'Stop initial') + inp('tp', 'TP') + inp('ex', 'Sortie finale', 'vide si ouvert') + '</div>' +
       '<div class="preview" id="preview">' + previewHtml() + '</div>' +
       '<h3 class="h3" style="margin-top:6px">Clôtures partielles</h3>' +
-      (d.pt.length ? d.pt.map((q, i) => '<div class="pt-row"><div><label class="f">% de la position</label><input type="text" inputmode="decimal" data-pt="' + i + '" data-k="p" value="' + esc(q.p) + '" placeholder="50"></div>' +
+      (d.pt.length ? '<div class="hint" style="margin-bottom:8px">Chaque % porte sur la position initiale (ex. 50 % puis 25 % = 75 % clôturés, 25 % restants à la sortie finale).</div>' +
+        d.pt.map((q, i) => '<div class="pt-row"><div><label class="f">% de la position initiale</label><input type="text" inputmode="decimal" data-pt="' + i + '" data-k="p" value="' + esc(q.p) + '" placeholder="50"></div>' +
         '<div><label class="f">Prix</label><input type="text" inputmode="decimal" data-pt="' + i + '" data-k="x" value="' + esc(q.x) + '"></div>' +
         '<button class="btn ghost sm" style="min-height:44px" data-a="rm-pt" data-i="' + i + '" aria-label="Retirer">✕</button></div>').join('') : '<div class="hint" style="margin-bottom:8px">Aucun partiel. Le reste de la position sort au prix de sortie finale.</div>') +
       '<button class="btn ghost sm" data-a="add-pt">+ Ajouter un partiel</button>' +
