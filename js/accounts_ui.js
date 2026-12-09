@@ -3,7 +3,7 @@
    fiche détaillée, graphique SVG, historique des phases & événements. */
 (function () {
   const JT = (window.JT = window.JT || {});
-  const { calc, store, firms, accounts: A, ana } = JT;
+  const { calc, store, firms, accounts: A, ana, fold } = JT;
   const { num, fmt } = calc;
   const { fmtUsd, fmtEur, fmtPct1 } = A;
 
@@ -89,18 +89,30 @@
     const fChip = (id, l) => '<button class="chip' + (st.filter === id ? ' on' : '') + '" data-acc="filter" data-v="' + id + '">' + l + '</button>';
     const pChip = (id, l) => '<button class="chip' + (st.period === id ? ' on' : '') + '" data-acc="period" data-v="' + id + '">' + l + '</button>';
 
-    let h = '<div class="card" style="padding:16px 18px"><div class="acc-top">' +
-      '<div class="chips">' + fChip('active', 'Actifs') + fChip('funded', 'Financés') + fChip('closed', 'Perdus / Validés') + fChip('all', 'Tous (' + all.length + ')') + '</div>' +
-      '<button class="btn sm" data-acc="new">+ Nouveau compte</button></div>' +
+    const fLbl = { active: 'Actifs', funded: 'Financés', closed: 'Perdus / Validés', all: 'Tous' }[st.filter] || 'Actifs';
+    const pLbl = (PERIODS.find((x) => x[0] === st.period) || ['', 'Tout'])[1];
+    const filtHead = '<div class="fold-title" style="font-size:15px">Filtres comptes & TP/SL</div>' +
+      '<div class="fold-sub">' + esc(fLbl) + ' (' + list.length + '/' + all.length + ') · TP/SL : ' + esc(pLbl) + '</div>';
+    const filtBody = '<div class="chips">' + fChip('active', 'Actifs') + fChip('funded', 'Financés') + fChip('closed', 'Perdus / Validés') + fChip('all', 'Tous (' + all.length + ')') + '</div>' +
       '<div class="pbar" style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="hint" style="margin-right:4px">TP / SL :</span>' +
-      '<div class="chips">' + PERIODS.map(([id, l]) => pChip(id, l)).join('') + '</div></div></div>' +
-      '<div class="grid g5" style="margin-bottom:18px">' +
+      '<div class="chips">' + PERIODS.map(([id, l]) => pChip(id, l)).join('') + '</div></div>';
+
+    const pfHead = '<div class="fold-title" style="font-size:15px">Vue portefeuille (' + pf.activeCount + ' actif' + (pf.activeCount > 1 ? 's' : '') + ')</div>';
+    const pfCompact = 'Capital <b>' + fmtUsd(pf.activeCapital) + '</b> · Profit <b class="' + clsUsd(pf.totalProfitActive) + '">' + fmtUsd(pf.totalProfitActive, true) + '</b>' +
+      (pf.totalPayoutNet > 0 || pf.totalPayout > 0 ? ' · Payouts <b>' + (pf.payoutNetCount > 0 ? fmtEur(pf.totalPayoutNet) + ' net' : fmtUsd(pf.totalPayout)) + '</b>' : '') +
+      ' · TP/SL <b>' + pf.periodTp + '/' + pf.periodSl + '</b>';
+    const pfBody = '<div class="grid g5">' +
       kpi('Comptes actifs', String(pf.activeCount), '', pf.challengeCount + ' éval · ' + pf.fundedCount + ' financé' + (pf.fundedCount > 1 ? 's' : '') + (pf.lostCount ? ' · ' + pf.lostCount + ' perdu' + (pf.lostCount > 1 ? 's' : '') : '')) +
       kpi('Capital actif', fmtUsd(pf.activeCapital), '', pf.fundedCapital ? 'dont ' + fmtUsd(pf.fundedCapital) + ' financé' : 'en évaluation') +
       kpi('Profit / Perte', fmtUsd(pf.totalProfitActive, true), clsUsd(pf.totalProfitActive), 'phases actives') +
       (() => { const p = payoutKpiSummary(pf.totalPayoutNet, pf.payoutNetCount, pf.totalPayout, pf.payoutCount, ' (tous comptes)'); return kpi('Payouts cumulés', p.val, (pf.totalPayoutNet > 0 || pf.totalPayout > 0) ? 'gain' : '', p.sub); })() +
       kpi('TP / SL', pf.periodTp + ' / ' + pf.periodSl, '', 'Ratio : ' + fmtRatio(pf.periodTp, pf.periodSl)) +
       '</div>';
+
+    let h = '<div class="acc-top" style="margin-bottom:12px"><button class="btn sm" data-acc="new">+ Nouveau compte</button>' +
+      (list.length ? '<div class="btns" style="gap:6px"><button type="button" class="btn ghost xs" data-acc="fold-all" data-v="1">Tout déplier</button><button type="button" class="btn ghost xs" data-acc="fold-all" data-v="0">Tout réduire</button></div>' : '') + '</div>' +
+      fold.wrap('s:acc-filt', filtHead, '', filtBody, 'card', true, false) +
+      fold.wrap('s:acc-pf', pfHead, pfCompact, pfBody, 'card', true, false);
 
     if (!list.length) {
       return h + '<div class="card empty">Aucun compte dans ce filtre.</div>';
@@ -142,22 +154,47 @@
         ? '<div class="hint" style="margin-top:8px">DD journalier max : ' + fmt(act.dailyDdPct, 1) + ' % (' + fmtUsd(act.dailyAllowance) + ') · ' + act.entries.length + ' actualisation' + (act.entries.length > 1 ? 's' : '') + '</div>'
         : '<div class="hint" style="margin-top:8px">' + act.entries.length + ' actualisation' + (act.entries.length > 1 ? 's' : '') + ' sur cette phase</div>';
 
-      return '<div class="trade">' +
-        '<div class="trade-h"><div><div class="t1">' + esc(acc.name) + '</div>' +
+      const recentEntries = act.entries.slice(-3).reverse();
+      const recentHtml = recentEntries.length
+        ? '<div class="acc-hist-preview"><div class="k">Dernières actualisations & événements (' + esc(ph.label) + ')</div>' +
+          recentEntries.map((e) => {
+            const evs = [];
+            if (e.payout && e.payout.amount > 0) evs.push('Payout ' + (e.payout.netEur > 0 ? fmtEur(e.payout.netEur) + ' net' : fmtUsd(e.payout.amount)));
+            if (e.milestone) evs.push(A.MILESTONES[e.milestone.kind] || 'Objectif');
+            if (e.loss) evs.push('Perte (' + (A.LOSS_REASONS[e.loss.reason] || 'DD') + ')');
+            return '<div class="acc-hist-row"><span>' + esc(String(e.ts || '').slice(0, 10).split('-').reverse().join('/')) + ' · <b>' + fmtUsd(e.balance) + '</b></span>' +
+              '<span><span class="' + clsUsd(e.tradingDelta) + '">' + fmtUsd(e.tradingDelta, true) + '</span>' +
+              (e.tp || e.sl ? ' · ' + e.tp + 'TP/' + e.sl + 'SL' : '') +
+              (evs.length ? ' · ' + esc(evs.join(', ')) : '') + '</span></div>';
+          }).join('') + '</div>'
+        : '';
+
+      const headHtml = '<div class="trade-h"><div><div class="t1">' + esc(acc.name) + '</div>' +
         '<div class="t2">' + esc(acc.firmName) + ' · ' + esc(acc.planName) + ' · ' + fmtUsd(acc.size) + '</div></div>' +
         '<div class="chips" style="gap:6px">' +
         (goalHit ? '<span class="tag gain">Objectif atteint</span>' : '') +
         (ddAlert ? '<span class="tag ' + (ddLeftPct < 15 ? 'loss' : 'warn') + '">DD proche</span>' : '') +
-        '<span class="tag">' + esc(ph.label) + '</span><span class="tag ' + stCls + '">' + esc(A.statusLabel(acc.status)) + '</span></div></div>' +
-        '<div class="acc-stats">' +
+        '<span class="tag">' + esc(ph.label) + '</span><span class="tag ' + stCls + '">' + esc(A.statusLabel(acc.status)) + '</span></div></div>';
+
+      const miniPct = act.hasTarget ? Math.max(0, Math.min(100, act.progressPct || 0)) : (ddLeftPct !== null ? ddLeftPct : 0);
+      const miniCls = act.hasTarget ? '' : ddBarCls;
+      const compactHtml = '<div class="fold-line"><span>Solde <b>' + fmtUsd(act.currentBalance) + '</b> (<span class="' + clsUsd(act.totalProfit) + '">' + fmtUsd(act.totalProfit, true) + ' · ' + fmtPct1(act.profitPct, true) + '</span>)</span>' +
+        (act.hasTarget ? '<span>Objectif <b>' + fmt(act.progressPct, 1) + ' %</b> · reste ' + fmtUsd(act.remainingToTarget) + '</span>'
+          : (act.maxDdPct > 0 ? '<span>Marge DD <b>' + fmtUsd(act.distMax) + '</b>' + (s.totalPayout > 0 ? ' · ' + (s.payoutNetCount > 0 ? fmtEur(s.totalPayoutNet) + ' net' : fmtUsd(s.totalPayout)) : '') + '</span>' : '')) + '</div>' +
+        (act.hasTarget || act.maxDdPct > 0 ? '<div class="prog mini"><div class="prog-fill' + miniCls + '" style="width:' + miniPct.toFixed(1) + '%"></div></div>' : '');
+
+      const bodyHtml = '<div class="acc-stats">' +
         '<div class="acc-box"><div class="k">Solde actuel</div><div class="v">' + fmtUsd(act.currentBalance) + '</div><div class="s">' + deltaSub + '</div></div>' +
         '<div class="acc-box"><div class="k">Profit / Perte</div><div class="v ' + clsUsd(act.totalProfit) + '">' + fmtUsd(act.totalProfit, true) + '</div><div class="s">' + profSub + '</div></div>' +
         '<div class="acc-box"><div class="k">Marge DD max</div><div class="v ' + (ddLeftPct !== null && ddLeftPct < 25 ? 'loss' : '') + '">' + (act.maxDdPct > 0 ? fmtUsd(act.distMax) : 'Sans plafond') + '</div><div class="s">' + (act.maxDdPct > 0 ? 'Plancher ' + fmtUsd(act.maxFloor) : '—') + '</div></div>' +
         '<div class="acc-box"><div class="k">TP / SL</div><div class="v">' + s.periodTp + ' / ' + s.periodSl + '</div><div class="s">' + paySub + '</div></div></div>' +
         '<div class="acc-bars">' + bars + dailyHint + '</div>' +
+        recentHtml +
         '<div class="btns" style="margin-top:14px">' +
         (acc.status !== 'failed' && acc.status !== 'passed' ? '<button class="btn sm" data-acc="open-upd" data-id="' + esc(acc.id) + '">Actualiser</button>' : '') +
-        '<button class="btn ghost sm" data-acc="open" data-id="' + esc(acc.id) + '">Fiche & règles</button></div></div>';
+        '<button class="btn ghost sm" data-acc="open" data-id="' + esc(acc.id) + '">Fiche complète, historique & règles</button></div>';
+
+      return fold.wrap('a:' + acc.id, headHtml, compactHtml, bodyHtml, 'trade', true, false, 'data-aid="' + esc(acc.id) + '"');
     }).join('');
     return h;
   }
@@ -380,10 +417,12 @@
       (() => { const p = payoutKpiSummary(full.totalPayoutNet, full.payoutNetCount, full.totalPayout, full.payoutCount, ' · ' + full.passedPhases + ' phase' + (full.passedPhases > 1 ? 's' : '') + ' validée' + (full.passedPhases > 1 ? 's' : '')); return kpi('Payouts totaux', p.val, (full.totalPayoutNet > 0 || full.totalPayout > 0) ? 'gain' : '', p.sub); })() +
       '</div></div>';
 
-    // Grandes règles (accordéon)
+    // Grandes règles (repliable)
     const r = ph.rules || {};
-    h += '<div class="card"><details><summary>Grandes règles du compte (' + esc(ph.label) + ')</summary><div style="margin-top:12px">' +
-      '<div class="nums" style="margin-top:0">' +
+    const rulesHead = '<div class="fold-title" style="font-size:15px">Grandes règles du compte (' + esc(ph.label) + ')</div>';
+    const rulesCompact = (r.targetPct ? 'Obj. +' + fmt(r.targetPct, 1).replace(',0', '') + ' % · ' : 'Financé · ') +
+      'DD jour ' + fmt(r.dailyDdPct, 1).replace(',0', '') + ' % · DD max ' + fmt(r.maxDdPct, 1).replace(',0', '') + ' % (' + (r.ddType === 'trailing' ? 'trailing' : 'statique') + ')';
+    const rulesBody = '<div class="nums" style="margin-top:0">' +
       '<div>Objectif<b>' + (r.targetPct ? '+' + fmt(r.targetPct, 1).replace(',0', '') + ' % (' + fmtUsd(ph.startBalance * (1 + r.targetPct / 100)) + ')' : 'Aucun (Financé)') + '</b></div>' +
       '<div>DD journalier<b>' + fmt(r.dailyDdPct, 1).replace(',0', '') + ' % (' + fmtUsd(ph.startBalance * r.dailyDdPct / 100) + ')</b></div>' +
       '<div>DD maximum<b>' + fmt(r.maxDdPct, 1).replace(',0', '') + ' % ' + (r.ddType === 'trailing' ? 'trailing' : 'statique') + '</b></div>' +
@@ -400,8 +439,8 @@
       (r.extra ? '<li><b>Spécifique :</b> ' + esc(r.extra) + '</li>' : '') +
       (r.commonNotes || []).map((x) => '<li>' + esc(x) + '</li>').join('') +
       '</ul>' +
-      (r.ddType === 'trailing' && isAct ? '<form data-form="acc-peak" class="btns" style="margin-top:12px;align-items:end"><div style="max-width:240px"><label class="f">Pic d\'equity connu ($) — optionnel</label><input type="text" inputmode="decimal" name="peak" value="' + esc(ph.maxEquityHint ? String(ph.maxEquityHint) : '') + '" placeholder="' + fmtUsd(ps.peakObserved) + '"></div><button class="btn ghost sm">Mettre à jour le plancher</button></form>' : '') +
-      '</div></details></div>';
+      (r.ddType === 'trailing' && isAct ? '<form data-form="acc-peak" class="btns" style="margin-top:12px;align-items:end"><div style="max-width:240px"><label class="f">Pic d\'equity connu ($) — optionnel</label><input type="text" inputmode="decimal" name="peak" value="' + esc(ph.maxEquityHint ? String(ph.maxEquityHint) : '') + '" placeholder="' + fmtUsd(ps.peakObserved) + '"></div><button class="btn ghost sm">Mettre à jour le plancher</button></form>' : '');
+    h += fold.wrap('s:acc-rules', rulesHead, rulesCompact, rulesBody, 'card', false, false);
 
     // Historique actualisations vs événements
     h += '<div class="card"><div class="acc-top"><h3>Historique (' + esc(ph.label) + ')</h3><div class="chips">' +
@@ -519,6 +558,11 @@
     switch (a) {
       case 'new': st.draft = newCreateDraft(); st.err = []; st.mode = 'create'; return rerender();
       case 'back': st.mode = 'list'; st.accId = null; st.err = []; st.upd = null; return rerender();
+      case 'fold-all': {
+        const keys = Array.from(document.querySelectorAll('.fold-card[data-aid]')).map((x) => 'a:' + x.dataset.aid);
+        fold.setAll('.fold-card[data-aid]', keys, el.dataset.v === '1');
+        return;
+      }
       case 'filter': st.filter = el.dataset.v; return rerender();
       case 'period': st.period = el.dataset.v; return rerender();
       case 'open': st.accId = el.dataset.id; st.viewPhase = null; st.err = []; st.upd = null; st.mode = 'detail'; return rerender();

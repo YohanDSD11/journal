@@ -299,4 +299,42 @@
 
   load();
   JT.store = S;
+
+  /* Aide de repliage / dépliage (compact par défaut sur mobile <= 760 px) */
+  const foldState = {};
+  const isMobile = () => typeof window !== 'undefined' && window.innerWidth <= 760;
+  function foldIsOpen(key, defDesktop = true, defMobile = false) {
+    if (Object.prototype.hasOwnProperty.call(foldState, key)) return !!foldState[key];
+    return isMobile() ? !!defMobile : !!defDesktop;
+  }
+  function foldToggle(el, key, defDesktop = true, defMobile = false) {
+    const card = el && el.closest('.fold-card');
+    const next = !foldIsOpen(key, defDesktop, defMobile);
+    foldState[key] = next;
+    if (card) {
+      card.classList.toggle('is-open', next);
+      const btn = card.querySelector('.fold-head');
+      if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    }
+    return next;
+  }
+  function foldSetAll(selector, keys, open) {
+    keys.forEach((k) => { foldState[k] = !!open; });
+    document.querySelectorAll(selector).forEach((card) => {
+      card.classList.toggle('is-open', !!open);
+      const btn = card.querySelector('.fold-head');
+      if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  function foldWrap(key, headHtml, compactHtml, bodyHtml, clsCard, defDesktop = true, defMobile = false, attrs = '') {
+    const open = foldIsOpen(key, defDesktop, defMobile);
+    const chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return '<div class="' + (clsCard || 'card') + ' fold-card' + (open ? ' is-open' : '') + '"' + (attrs ? ' ' + attrs : '') + '>' +
+      '<button type="button" class="fold-head" data-fold="' + key.replace(/"/g, '&quot;') + '" data-dd="' + (defDesktop ? '1' : '0') + '" data-dm="' + (defMobile ? '1' : '0') + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<div class="fold-bar"><div class="fold-main">' + headHtml + '</div>' + chev + '</div>' +
+      (compactHtml ? '<div class="fold-compact">' + compactHtml + '</div>' : '') +
+      '</button>' +
+      '<div class="fold-wrap"><div class="fold-inner">' + bodyHtml + '</div></div></div>';
+  }
+  JT.fold = { isMobile, isOpen: foldIsOpen, toggle: foldToggle, setAll: foldSetAll, wrap: foldWrap };
 })();

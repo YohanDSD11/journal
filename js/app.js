@@ -1,10 +1,10 @@
 ﻿/* Interface : 5 vues (Tableau de bord, Historique, Ajouter, Analyses, Configuration) */
 (function () {
   const JT = window.JT;
-  const { calc, store, sync, ana } = JT;
+  const { calc, store, sync, ana, fold } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.3.5';
+  const APP_VERSION = '1.4.0';
   const THEMES = [
     { id: 'taupe', short: 'Taupe', name: 'Taupe & Crème', desc: 'Style d\'origine · chaleureux & éditorial', meta: '#f1eeeb', sw: ['#74655c', '#f1eeeb', '#cdeccf'] },
     { id: 'apple', short: 'Apple', name: 'Apple iOS', desc: 'Verre clair, bleu iOS & contraste net', meta: '#ffffff', sw: ['#f2f2f7', '#ffffff', '#007aff'] },
@@ -113,9 +113,12 @@
       const c = o ? (o.r > EPS ? 'w' : o.r < -EPS ? 'l' : 'z') : '';
       cells += '<div class="day ' + c + '"><span>' + d + '</span>' + (o ? '<span class="r">' + fmtR(o.r) + '</span><span class="n">' + o.n + ' trade' + (o.n > 1 ? 's' : '') + '</span>' : '') + '</div>';
     }
-    return '<div class="card"><div class="cal-head"><button class="btn ghost sm" data-a="cal-prev" aria-label="Mois précédent">‹</button>' +
+    const calHead = '<div class="fold-title" style="font-size:16px">Calendrier · ' + MONTHS[m] + ' ' + y + '</div>' +
+      '<div class="fold-sub ' + cls(tot) + '">' + (cnt ? fmtR(tot) + ' · ' + cnt + ' trade' + (cnt > 1 ? 's' : '') : 'Aucun trade clôturé') + '</div>';
+    const calBody = '<div class="cal-head" style="margin-top:0;padding-top:8px"><button class="btn ghost sm" data-a="cal-prev" aria-label="Mois précédent">‹</button>' +
       '<div class="m">' + MONTHS[m] + ' ' + y + '<div class="hint ' + cls(tot) + '" style="font-family:var(--f-text);letter-spacing:0;text-transform:none">' + (cnt ? fmtR(tot) + ' · ' + cnt + ' trade' + (cnt > 1 ? 's' : '') : 'Aucun trade clôturé') + '</div></div>' +
-      '<button class="btn ghost sm" data-a="cal-next" aria-label="Mois suivant">›</button></div><div class="cal">' + cells + '</div></div>';
+      '<button class="btn ghost sm" data-a="cal-next" aria-label="Mois suivant">›</button></div><div class="cal">' + cells + '</div>';
+    return fold.wrap('s:dash-cal', calHead, '', calBody, 'card', true, false);
   }
 
   function vDash() {
@@ -216,9 +219,39 @@
         (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') +
         (a.hasPartials && a.rest > 1e-9 ? ' · potentiel restant au pic (' + fmt(a.restPct) + ' %) : <b>' + fmtR(a.rRestMfe) + '</b>' : '') + '</div>';
     }
-    return '<div class="trade"><div class="trade-h"><div><div class="t1">' + esc(t.s || '?') + ' <span class="tag">' + (a.valid ? (a.dir > 0 ? 'LONG' : 'SHORT') : '?') + '</span>' + (t.demo ? ' <span class="tag">démo</span>' : '') + '</div>' +
-      '<div class="t2">' + fmtDate(t.d) + (t.h ? ' · ' + esc(t.h) : '') + '</div></div>' + resBadge(a) + '</div>' +
-      '<div class="nums"><div>Entrée<b>' + fmtPrice(t.en) + '</b></div><div>Stop initial<b>' + fmtPrice(t.st) + '</b></div>' +
+    const dirLabel = a.valid ? (a.dir > 0 ? 'BUY · LONG' : 'SELL · SHORT') : '?';
+    let stLabel = 'Ouvert', stCls = '';
+    if (!a.valid) { stLabel = 'Invalide'; }
+    else if (a.closed) {
+      if (a.be && a.be.closedAtBe) { stLabel = a.be.outcome === 'be_partial' ? 'BE partiel' : 'BE'; stCls = 'be'; }
+      else if (a.res === 'win') { stLabel = 'Gagnant'; stCls = 'win'; }
+      else if (a.res === 'loss') { stLabel = 'Perdant'; stCls = 'loss'; }
+      else { stLabel = 'À zéro'; stCls = 'be'; }
+    }
+    const cBits = [];
+    if (a.valid && a.hasPartials) {
+      cBits.push('Partiels <b>' + fmtR(a.rPart) + '</b>');
+      if (a.closed && a.rest > 1e-9 && a.rExitWeighted !== null) cBits.push('Finale <b>' + fmtR(a.rExitWeighted) + '</b>');
+      else if (!a.closed && a.rTpRest !== null) cBits.push('Restant TP <b>' + fmtR(a.rTpRest) + '</b>');
+      if (a.rTp !== null) cBits.push('TP ' + fmtR(a.rTp));
+    } else if (a.valid && a.closed) {
+      cBits.push(fmtPrice(t.en) + ' → ' + fmtPrice(t.ex));
+      if (a.be && a.be.counted) cBits.push(a.be.bo === 'tp' ? 'R raté ' + fmtR(a.be.missed, false) : 'R sauvé ' + fmtR(a.be.saved));
+      else if (a.rTp !== null) cBits.push('TP ' + fmtR(a.rTp));
+    } else if (a.valid) {
+      cBits.push('Entrée ' + fmtPrice(t.en));
+      if (a.rTp !== null) cBits.push('TP ' + fmtR(a.rTp));
+      if (t.be) cBits.push('SL à BE');
+    }
+    if ((t.im || []).length) cBits.push(t.im.length + ' capture' + (t.im.length > 1 ? 's' : ''));
+
+    const headHtml = '<div class="trade-h"><div><div class="t1">' + esc(t.s || '?') +
+      ' <span class="tag">' + dirLabel + '</span>' +
+      ' <span class="tag ' + stCls + '">' + stLabel + '</span>' +
+      (t.demo ? ' <span class="tag">démo</span>' : '') + '</div>' +
+      '<div class="t2">' + fmtDate(t.d) + (t.h ? ' · ' + esc(t.h) : '') + '</div></div>' + resBadge(a) + '</div>';
+    const compactHtml = cBits.join(' · ');
+    const bodyHtml = '<div class="nums" style="margin-top:0"><div>Entrée<b>' + fmtPrice(t.en) + '</b></div><div>Stop initial<b>' + fmtPrice(t.st) + '</b></div>' +
       '<div>' + (a.hasPartials ? 'TP initial (100 %)' : 'TP') + '<b>' + fmtPrice(t.tp) + (a.rTp !== null && a.rTp !== undefined ? ' <span class="muted" style="font-weight:400">(' + (a.hasPartials ? 'théor. ' : '') + fmtR(a.rTp) + ')</span>' : '') + '</b></div>' +
       '<div>Sortie finale<b>' + fmtPrice(t.ex) + (a.valid && num(t.ex) !== null ? ' <span class="muted" style="font-weight:400">(' + (a.hasPartials ? (a.rest > 1e-9 ? fmt(a.restPct) + ' % : ' + fmtR(a.rExitWeighted) + ' · prix ' + fmtR(a.rExitPrice) : '0 % restant') : fmtR(a.rExitPrice)) + ')</span>' : '') + '</b></div></div>' +
       (pt ? '<div class="note"><b>Partiels' + (a.valid && a.hasPartials ? ' (' + fmt(a.sumPct) + ' % → ' + fmtR(a.rPart) + ')' : '') + '</b> — ' + pt + '</div>' : '') + ptSum + be + pot +
@@ -227,7 +260,9 @@
       (t.nt ? '<div class="note">' + esc(t.nt) + '</div>' : '') +
       ((t.im || []).length ? '<div class="thumbs">' + t.im.map((id) => '<div class="thumb" data-a="open-img" data-id="' + esc(id) + '"><img data-img="' + esc(id) + '" alt="Capture"></div>').join('') + '</div>' : '') +
       '<div class="btns" style="margin-top:14px"><button class="btn ghost sm" data-a="edit" data-id="' + esc(t.id) + '">Modifier</button>' +
-      '<button class="btn danger sm" data-a="del" data-id="' + esc(t.id) + '" data-confirm="1">Supprimer</button></div></div>';
+      '<button class="btn danger sm" data-a="del" data-id="' + esc(t.id) + '" data-confirm="1">Supprimer</button></div>';
+
+    return fold.wrap('t:' + t.id, headHtml, compactHtml, bodyHtml, 'trade', true, false, 'data-tid="' + esc(t.id) + '"');
   }
 
   function vHist() {
@@ -237,11 +272,17 @@
     const assets = Array.from(new Set(store.assets.concat(store.trades.map((t) => t.s).filter(Boolean))));
     const confs = Array.from(new Set(store.confs.concat(store.trades.flatMap((t) => t.c || []))));
     const opt = (v, l, cur) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
-    return '<div class="card"><div class="filters"><div><label class="f">Actif</label><select data-filter="s">' + opt('', 'Tous les actifs', f.s) + assets.map((a) => opt(a, a, f.s)).join('') + '</select></div>' +
+    const resNames = { win: 'Gagnants', loss: 'Perdants', zero: 'À zéro', open: 'Ouverts', be: 'BE à vérifier', mfe: 'BE : R max à renseigner' };
+    const activeBits = [f.s || 'Tous les actifs', resNames[f.res] || 'Tous résultats'].concat(f.c.length ? [f.c.length + ' conf.'] : []);
+    const filtHead = '<div class="fold-title" style="font-size:15px">Filtres</div><div class="fold-sub">' + esc(activeBits.join(' · ')) + '</div>';
+    const filtBody = '<div class="filters" style="margin-top:0"><div><label class="f">Actif</label><select data-filter="s">' + opt('', 'Tous les actifs', f.s) + assets.map((a) => opt(a, a, f.s)).join('') + '</select></div>' +
       '<div><label class="f">Résultat</label><select data-filter="res">' + opt('', 'Tous', f.res) + opt('win', 'Gagnants', f.res) + opt('loss', 'Perdants', f.res) + opt('zero', 'À zéro', f.res) + opt('open', 'Ouverts', f.res) + opt('be', 'BE à vérifier', f.res) + opt('mfe', 'BE : R max à renseigner', f.res) + '</select></div></div>' +
       '<label class="f">Confluences (toutes doivent être présentes)</label><div class="chips">' + confs.map((c) => '<button class="chip' + (f.c.includes(c) ? ' on' : '') + '" data-a="filt-conf" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
-      (f.s || f.res || f.c.length ? '<div style="margin-top:12px"><button class="btn ghost sm" data-a="filt-reset">Réinitialiser les filtres</button></div>' : '') + '</div>' +
+      (f.s || f.res || f.c.length ? '<div style="margin-top:12px"><button class="btn ghost sm" data-a="filt-reset">Réinitialiser les filtres</button></div>' : '');
+    const tools = list.length ? '<div class="fold-tools"><button type="button" class="btn ghost xs" data-a="fold-trades" data-v="1">Tout déplier</button><button type="button" class="btn ghost xs" data-a="fold-trades" data-v="0">Tout réduire</button></div>' : '';
+    return fold.wrap('s:hist-filt', filtHead, '', filtBody, 'card', true, false) +
       '<div class="summary"><span><b>' + list.length + '</b> trade' + (list.length > 1 ? 's' : '') + '</span><span>R total <b class="' + cls(s.total) + '">' + fmtR(s.total) + '</b></span><span>Réussite <b>' + fmtPct(s.wr) + '</b></span><span>R moyen <b class="' + cls(s.avg) + '">' + fmtR(s.avg) + '</b></span><span>Ouverts <b>' + s.open + '</b></span></div>' +
+      tools +
       (list.length ? list.map(tradeCard).join('') : '<div class="card empty">Aucun trade ne correspond à la sélection.</div>');
   }
 
@@ -432,35 +473,38 @@
       (rows.length ? rows.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + (r.n ? fmtR(r.total) : '—') + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div>';
   }
 
+  const anaFold = (key, title, sub, body, defMobile) => fold.wrap(key, '<div class="fold-title">' + title + '</div>' + (sub ? '<div class="fold-sub">' + sub + '</div>' : ''), '', body, 'card', true, !!defMobile);
+
   function anaSynth(scoped) {
     const closed = scoped.filter((t) => analyze(t).closed);
     const ins = ana.insights(scoped, { sessions: store.sessions, tzShift: store.tzShift });
-    const insHtml = '<div class="card"><h3>Ce que tes chiffres disent</h3><div class="sub">Observations automatiques fondées uniquement sur ton historique réel (jamais inventées).</div>' +
-      ins.map((x) => '<div class="insight ' + x.kind + '">' + esc(x.text) + '</div>').join('') + '</div>';
+    const insHtml = anaFold('s:ana-ins', 'Ce que tes chiffres disent', 'Observations automatiques fondées uniquement sur ton historique réel.',
+      '<div>' + ins.map((x) => '<div class="insight ' + x.kind + '">' + esc(x.text) + '</div>').join('') + '</div>', true);
 
     const tr = ana.recentTrend(scoped);
     let trHtml = '';
     if (tr) {
       const dAvg = tr.recent.avg - tr.prev.avg, dWr = tr.recent.wr - tr.prev.wr;
-      trHtml = '<div class="card"><h3>Progression récente</h3><div class="sub">' + tr.k + ' derniers trades clôturés comparés aux ' + tr.k + ' précédents.</div>' +
-        '<div class="tbl-wrap"><table><thead><tr><th>Période</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th></tr></thead><tbody>' +
+      trHtml = anaFold('s:ana-prog', 'Progression récente', tr.k + ' derniers trades clôturés comparés aux ' + tr.k + ' précédents.',
+        '<div class="tbl-wrap" style="margin-top:0;padding-top:10px"><table><thead><tr><th>Période</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th></tr></thead><tbody>' +
         '<tr><td>' + tr.k + ' précédents</td><td>' + tr.prev.n + '</td><td>' + fmtPct(tr.prev.wr) + '</td><td class="' + cls(tr.prev.total) + '">' + fmtR(tr.prev.total) + '</td><td class="' + cls(tr.prev.avg) + '">' + fmtR(tr.prev.avg) + '</td><td>' + fmtPf(tr.prev.pf) + '</td><td>' + (tr.prev.dd > EPS ? '−' + fmt(tr.prev.dd) + ' R' : '0,00 R') + '</td></tr>' +
         '<tr><td><b>' + tr.k + ' derniers</b></td><td>' + tr.recent.n + '</td><td><b>' + fmtPct(tr.recent.wr) + '</b></td><td class="' + cls(tr.recent.total) + '"><b>' + fmtR(tr.recent.total) + '</b></td><td class="' + cls(tr.recent.avg) + '"><b>' + fmtR(tr.recent.avg) + '</b></td><td>' + fmtPf(tr.recent.pf) + '</td><td>' + (tr.recent.dd > EPS ? '−' + fmt(tr.recent.dd) + ' R' : '0,00 R') + '</td></tr>' +
         '</tbody></table></div>' +
-        '<div class="bilan hint">Évolution R moyen : <b class="' + cls(dAvg) + '">' + fmtR(dAvg) + '</b> · Réussite : <b>' + (dWr >= 0 ? '+' : '') + Math.round(dWr * 100) + ' pts</b></div></div>';
+        '<div class="bilan hint">Évolution R moyen : <b class="' + cls(dAvg) + '">' + fmtR(dAvg) + '</b> · Réussite : <b>' + (dWr >= 0 ? '+' : '') + Math.round(dWr * 100) + ' pts</b></div>', false);
     }
 
     const mo = ana.monthly(scoped);
-    const moHtml = '<div class="card"><h3>Évolution mois par mois</h3><div class="tbl-wrap"><table><thead><tr><th>Mois</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th><th>Plan</th></tr></thead><tbody>' +
+    const moHtml = anaFold('s:ana-mo', 'Évolution mois par mois', mo.length ? mo.length + ' mois enregistrés' : '',
+      '<div class="tbl-wrap" style="margin-top:0;padding-top:10px"><table><thead><tr><th>Mois</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>Drawdown</th><th>Plan</th></tr></thead><tbody>' +
       (mo.length ? mo.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + fmtR(r.total) + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td><td>' + (r.dd > EPS ? '−' + fmt(r.dd) + ' R' : '0,00 R') + '</td><td>' + fmtPct(r.plan) + '</td></tr>').join('') : '<tr><td colspan="8" class="muted" style="text-align:center">Pas encore de données.</td></tr>') +
-      '</tbody></table></div></div>';
+      '</tbody></table></div>', false);
 
     const hasPt = (t) => (t.pt || []).length > 0;
-    const pair = (title, a, b, la, lb) => '<div class="card"><h3>' + title + '</h3>' + tbl('cmp', [rowOf(la, closed.filter(a)), rowOf(lb, closed.filter(b))], 'Groupe', false) + '</div>';
+    const pair = (k, title, a, b, la, lb) => anaFold('s:ana-' + k, title, '', tbl('cmp', [rowOf(la, closed.filter(a)), rowOf(lb, closed.filter(b))], 'Groupe', false), false);
     return insHtml + trHtml + moHtml +
-      pair('Avec BE / sans BE', (t) => t.be, (t) => !t.be, 'Avec mise à BE', 'Sans BE') +
-      pair('Avec partiel / sans partiel', hasPt, (t) => !hasPt(t), 'Avec partiel', 'Sans partiel') +
-      pair('Conforme / hors plan', (t) => t.pl === true, (t) => t.pl === false, 'Conforme au plan', 'Hors plan');
+      pair('cmp-be', 'Avec BE / sans BE', (t) => t.be, (t) => !t.be, 'Avec mise à BE', 'Sans BE') +
+      pair('cmp-pt', 'Avec partiel / sans partiel', hasPt, (t) => !hasPt(t), 'Avec partiel', 'Sans partiel') +
+      pair('cmp-pl', 'Conforme / hors plan', (t) => t.pl === true, (t) => t.pl === false, 'Conforme au plan', 'Hors plan');
   }
 
   function anaLit(scoped) {
@@ -473,16 +517,18 @@
     const hrs = Array.from(new Set(closed.map((t) => (t.h || '').slice(0, 2)).filter(Boolean))).sort();
     const hours = hrs.map((h) => rowOf(h + ' h', closed.filter((t) => (t.h || '').slice(0, 2) === h)));
 
-    return '<div class="card"><h3>Par confluence</h3><div class="sub">Un trade compte dans chacune de ses confluences. Clique sur un titre de colonne pour trier.</div>' + tbl('conf', confs.map((c) => rowOf(c, closed.filter((t) => (t.c || []).includes(c)))), 'Confluence', true) + '</div>' +
-      '<div class="card"><h3>Combinaisons de confluences (LIT)</h3><div class="sub">Alignement exact des confluences présentes sur le trade.</div>' + tbl('combo', combos.exact, 'Combinaison exacte', true) +
-      (combos.pairs.length ? '<h3 class="h3" style="margin-top:18px">Par duo de confluences</h3><div class="sub">Un trade avec 3 confluences compte dans chacun de ses duos.</div>' + tbl('pair', combos.pairs, 'Duo', false) : '') +
-      '<h3 class="h3" style="margin-top:18px">Par nombre de confluences</h3>' + tbl('cnt', combos.byCount, 'Nombre', false) + '</div>' +
-      '<div class="card"><h3>Par actif</h3>' + tbl('asset', assets.map((a) => rowOf(a, closed.filter((t) => t.s === a))), 'Actif', true) + '</div>' +
-      '<div class="card"><h3>Par session</h3><div class="sub">Plages réglables dans Configuration' + (store.tzShift ? ' (décalage appliqué : ' + (store.tzShift > 0 ? '+' : '') + store.tzShift + ' h)' : '') + '.</div>' +
-      '<div class="tbl-wrap"><table><thead><tr><th>Session</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>MFE moy.</th></tr></thead><tbody>' +
-      (sess.length ? sess.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + fmtR(r.total) + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td></tr>').join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div></div>' +
-      '<div class="grid g2"><div class="card"><h3>Par jour de la semaine</h3>' + tbl('dow', dow, 'Jour', false) + '</div>' +
-      '<div class="card"><h3>Par heure</h3>' + tbl('hour', hours, 'Heure', false) + '</div></div>';
+    return anaFold('s:ana-conf', 'Par confluence', 'Un trade compte dans chacune de ses confluences.', tbl('conf', confs.map((c) => rowOf(c, closed.filter((t) => (t.c || []).includes(c)))), 'Confluence', true), true) +
+      anaFold('s:ana-combo', 'Combinaisons de confluences (LIT)', 'Alignement exact, duos et nombre de confluences.',
+        '<div>' + tbl('combo', combos.exact, 'Combinaison exacte', true) +
+        (combos.pairs.length ? '<h3 class="h3" style="margin-top:18px">Par duo de confluences</h3><div class="sub">Un trade avec 3 confluences compte dans chacun de ses duos.</div>' + tbl('pair', combos.pairs, 'Duo', false) : '') +
+        '<h3 class="h3" style="margin-top:18px">Par nombre de confluences</h3>' + tbl('cnt', combos.byCount, 'Nombre', false) + '</div>', false) +
+      anaFold('s:ana-asset', 'Par actif', assets.length + ' actif' + (assets.length > 1 ? 's' : ''), tbl('asset', assets.map((a) => rowOf(a, closed.filter((t) => t.s === a))), 'Actif', true), false) +
+      anaFold('s:ana-sess', 'Par session', store.tzShift ? 'Décalage appliqué : ' + (store.tzShift > 0 ? '+' : '') + store.tzShift + ' h' : 'Plages réglables dans Configuration',
+        '<div class="tbl-wrap" style="margin-top:0;padding-top:10px"><table><thead><tr><th>Session</th><th>Trades</th><th>Réussite</th><th>R total</th><th>R moyen</th><th>PF</th><th>MFE moy.</th></tr></thead><tbody>' +
+        (sess.length ? sess.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + fmtR(r.total) + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + fmtPf(r.pf) + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td></tr>').join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div>', false) +
+      anaFold('s:ana-dow', 'Par jour et par heure', 'Répartition hebdomadaire et horaire',
+        '<div class="grid g2" style="margin-top:0;padding-top:10px"><div><h3 class="h3">Par jour de la semaine</h3>' + tbl('dow', dow, 'Jour', false) + '</div>' +
+        '<div><h3 class="h3">Par heure</h3>' + tbl('hour', hours, 'Heure', false) + '</div></div>', false);
   }
 
   function anaBeAndPartials(scoped) {
@@ -491,12 +537,7 @@
     const reasons = ana.beByReason(scoped);
     const byR = ana.beByR(scoped);
 
-    let h = '<div class="card"><h3>Bilan de mes BE</h3>' +
-      '<div class="sub">SL déplacé à BE : <b>' + be.n + '</b> trade' + (be.n > 1 ? 's' : '') + ' clôturé' + (be.n > 1 ? 's' : '') + ' → ' +
-      '<b>' + be.closedBe + '</b> touché' + (be.closedBe > 1 ? 's' : '') + ' au BE (' + be.pureBe + ' à 0 R pur, ' + be.partBe + ' partiel + reste à BE' + (be.adjBe ? ', ' + be.adjBe + ' ajusté' + (be.adjBe > 1 ? 's' : '') : '') + ') · ' +
-      '<b>' + be.hitTp + '</b> TP atteint' + (be.hitTp > 1 ? 's' : '') + ' sans toucher le BE · ' +
-      (be.closedOther + be.closedSl) + ' autre' + (be.closedOther + be.closedSl > 1 ? 's' : '') + ' clôture' + (be.closedOther + be.closedSl > 1 ? 's' : '') + '.</div>' +
-      '<div class="grid g3"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' touché' + (be.tp > 1 ? 's' : '') + ' BE · R raté</div></div>' +
+    let beBody = '<div class="grid g3" style="margin-top:0;padding-top:10px"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' touché' + (be.tp > 1 ? 's' : '') + ' BE · R raté</div></div>' +
       '<div class="kpi"><div class="k">SL aurait été touché</div><div class="v gain">' + fmtR(be.saved) + '</div><div class="s">' + be.sl + ' trade' + (be.sl > 1 ? 's' : '') + ' touché' + (be.sl > 1 ? 's' : '') + ' BE · R sauvé</div></div>' +
       '<div class="kpi"><div class="k">Bilan net (sur BE touchés)</div><div class="v ' + cls(net) + '">' + fmtR(net) + '</div><div class="s">sauvé − raté</div></div></div>' +
       '<div class="bilan">' + (be.tp + be.sl === 0 ? 'Pas encore assez de BE analysés pour établir un bilan.' : net > EPS ? 'Tes mises à BE t\'ont fait gagner <b class="gain">' + fmtR(net) + '</b> au total.' : net < -EPS ? 'Tes mises à BE t\'ont coûté <b class="loss">' + fmtR(-net, false) + '</b> au total.' : 'Tes mises à BE s\'équilibrent.') +
@@ -504,65 +545,63 @@
       (be.verif ? ' <button class="btn ghost sm" data-a="check-be">Voir les BE à vérifier</button>' : '') + '</div>';
 
     if (reasons.length) {
-      h += '<h3 class="h3" style="margin-top:20px">Par raison de la mise à BE</h3>' +
+      beBody += '<h3 class="h3" style="margin-top:20px">Par raison de la mise à BE</h3>' +
         '<div class="tbl-wrap"><table><thead><tr><th>Raison</th><th>Mis à BE</th><th>TP atteint</th><th>Touchés BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th><th>MFE moy.</th><th>BE posé à</th></tr></thead><tbody>' +
         reasons.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.hitTp + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td><td>' + (r.avgBeR !== null ? '+' + fmt(r.avgBeR) + ' R' : '—') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }
     if (byR.length) {
-      h += '<h3 class="h3" style="margin-top:20px">Par niveau de R lors de la mise à BE</h3>' +
+      beBody += '<h3 class="h3" style="margin-top:20px">Par niveau de R lors de la mise à BE</h3>' +
         '<div class="tbl-wrap"><table><thead><tr><th>R au BE</th><th>Mis à BE</th><th>TP atteint</th><th>Touchés BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th></tr></thead><tbody>' +
         byR.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.hitTp + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }
-    h += '</div>';
+    const beSub = 'SL déplacé à BE : ' + be.n + ' trade' + (be.n > 1 ? 's' : '') + ' → ' + be.closedBe + ' touché' + (be.closedBe > 1 ? 's' : '') + ' BE (' + be.pureBe + ' à 0 R, ' + be.partBe + ' partiel) · ' + be.hitTp + ' TP atteint' + (be.hitTp > 1 ? 's' : '') + ' · ' + (be.closedOther + be.closedSl) + ' autre' + (be.closedOther + be.closedSl > 1 ? 's' : '');
+    const h = anaFold('s:ana-be', 'Bilan de mes BE', beSub, beBody, true);
 
     /* Potentiel MFE + Retournements + Simulateur objectif de clôtures partielles */
     const p = calc.potential(scoped);
     const closedN = scoped.filter((t) => analyze(t).closed).length;
     const beMissing = scoped.filter((t) => { const a = analyze(t); return a.closed && t.be && a.mfe === null; }).length;
-    h += '<div class="card"><h3>Potentiel maximum & analyse des clôtures partielles</h3>' +
-      '<div class="sub">⚠ Mesure objective et simulations hypothétiques uniquement : jamais ajoutées à ton R réel.</div>';
+    const potSub = 'Mesure objective et simulations hypothétiques uniquement (jamais ajoutées au R réel).';
 
     if (!p.n) {
-      return h + '<div class="empty muted" style="padding:14px">Renseigne le « R maximum atteint (MFE) » dans tes trades pour alimenter l\'analyse des retournements et des clôtures partielles.</div>' +
-        (beMissing ? '<button class="btn ghost sm" data-a="check-mfe">Voir les ' + beMissing + ' BE à compléter</button>' : '') + '</div>';
+      return h + anaFold('s:ana-pot', 'Potentiel maximum & analyse des clôtures partielles', potSub,
+        '<div class="empty muted" style="padding:14px">Renseigne le « R maximum atteint (MFE) » dans tes trades pour alimenter l\'analyse des retournements et des clôtures partielles.</div>' +
+        (beMissing ? '<button class="btn ghost sm" data-a="check-mfe">Voir les ' + beMissing + ' BE à compléter</button>' : ''), false);
     }
 
     const pk = (k, v, s) => '<div class="kpi" style="border-style:dashed"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
-    h += '<div class="grid g3">' +
+    let potBody = '<div class="grid g3" style="margin-top:0;padding-top:10px">' +
       pk('Trades avec MFE', p.n + ' / ' + closedN, 'MFE moyen : ' + fmt(p.avgMfe) + ' R') +
       pk('Potentiel au pic', fmtR(p.missed, false), 'somme de (MFE − gain encaissé)') +
       pk('Dont trades avec BE', fmtR(p.missedBE, false), p.nBE + ' trade' + (p.nBE > 1 ? 's' : '') + ' BE') + '</div>';
-    if (beMissing) h += '<p class="hint" style="margin-top:10px">' + beMissing + ' trade' + (beMissing > 1 ? 's' : '') + ' BE sans MFE renseigné. <button class="btn ghost sm" data-a="check-mfe">Les voir</button></p>';
+    if (beMissing) potBody += '<p class="hint" style="margin-top:10px">' + beMissing + ' trade' + (beMissing > 1 ? 's' : '') + ' BE sans MFE renseigné. <button class="btn ghost sm" data-a="check-mfe">Les voir</button></p>';
 
-    // Distribution des pics avant retournement
     const dist = ana.mfeDistribution(scoped);
-    h += '<h3 class="h3" style="margin-top:20px">À quel niveau de R tes trades se retournent-ils ?</h3>' +
+    potBody += '<h3 class="h3" style="margin-top:20px">À quel niveau de R tes trades se retournent-ils ?</h3>' +
       '<div class="sub">Répartition des pics (MFE) selon l\'issue finale : permet de repérer où les trades BE et perdants bloquent.</div>' +
       '<div class="tbl-wrap"><table><thead><tr><th>Pic atteint (MFE)</th><th>Total</th><th>%</th><th>Finis en BE</th><th>Perdants</th><th>Gagnants</th></tr></thead><tbody>' +
       dist.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + r.label + '</td><td>' + r.n + '</td><td>' + fmtPct(r.pct) + '</td><td>' + r.be + '</td><td>' + r.loss + '</td><td>' + r.win + '</td></tr>').join('') +
       '</tbody></table></div>';
 
-    // Focus BE vs ensemble comparable (anti-biais)
     const ff = ui.simOpt.focusFrac;
     const focus = ana.beReversalFocus(scoped, ff);
     const fracOpt = (v) => '<option value="' + v + '"' + (Math.abs(ff - v) < 1e-9 ? ' selected' : '') + '>' + Math.round(v * 100) + ' %</option>';
-    h += '<h3 class="h3" style="margin-top:22px">Focus BE vs ensemble des trades comparables</h3>' +
+    potBody += '<h3 class="h3" style="margin-top:22px">Focus BE vs ensemble des trades comparables</h3>' +
       '<div class="sub">Ne jamais juger sur les BE seuls : un partiel sécurise sur les retournements, mais coûte du R sur les trades qui auraient continué au TP.</div>' +
       '<div class="field" style="max-width:220px"><label class="f">Part testée</label><select data-simopt="focusFrac">' + ana.PARTS.map(fracOpt).join('') + '</select></div>' +
       '<div class="tbl-wrap"><table><thead><tr><th>Seuil atteint</th><th>BE revenus à 0</th><th>Capté sur BE seuls</th><th>Tous trades ≥ seuil</th><th>Ont continué</th><th>Ont reflué</th><th>Bilan net global</th></tr></thead><tbody>' +
       focus.map((r) => '<tr class="' + (r.allHit < 5 ? 'low' : '') + '"><td>≥ +' + fmt(r.k, 1).replace(',0', '') + ' R</td><td>' + r.beHit + '</td><td class="gain">' + fmtR(r.beCaptured) + '</td><td>' + r.allHit + '</td><td>' + r.continued + '</td><td>' + r.reversed + '</td><td class="' + cls(r.netAll) + '"><b>' + fmtR(r.netAll) + '</b></td></tr>').join('') +
       '</tbody></table></div>';
 
-    // Matrice complète (% x seuil) filtrable par actif et R:R visé
     const assets = Array.from(new Set(scoped.map((t) => t.s).filter(Boolean)));
     const mat = ana.partialMatrix(scoped, ui.simOpt);
     const aOpt = '<option value="">Tous les actifs</option>' + assets.map((a) => '<option value="' + esc(a) + '"' + (ui.simOpt.asset === a ? ' selected' : '') + '>' + esc(a) + '</option>').join('');
     const rrOpt = [[0, 'Tous R:R visés'], [2, 'TP visé ≥ 2 R'], [3, 'TP visé ≥ 3 R'], [4, 'TP visé ≥ 4 R']].map(([v, l]) => '<option value="' + v + '"' + (ui.simOpt.minRR === v ? ' selected' : '') + '>' + l + '</option>').join('');
     const confBadge = mat.confidence === 'fiable' ? 'Échantillon fiable (≥ 30)' : mat.confidence === 'indicatif' ? 'Échantillon indicatif (15–29)' : 'Échantillon insuffisant (< 15)';
 
-    h += '<h3 class="h3" style="margin-top:22px">Matrice des stratégies de clôture partielle</h3>' +
+    potBody += '<h3 class="h3" style="margin-top:22px">Matrice des stratégies de clôture partielle</h3>' +
       '<div class="sub">Comparaison objective de tous les scénarios face à ta gestion réelle (' + (mat.n ? 'réel : ' + fmtR(mat.real.total) + ' sur ' + mat.n + ' trades, DD −' + fmt(mat.real.dd) + ' R' : 'aucun trade éligible') + ').</div>' +
       '<div class="row r2" style="margin-bottom:12px"><div class="field" style="margin:0"><label class="f">Actif</label><select data-simopt="asset">' + aOpt + '</select></div>' +
       '<div class="field" style="margin:0"><label class="f">Objectif de TP</label><select data-simopt="minRR">' + rrOpt + '</select></div></div>' +
@@ -574,27 +613,25 @@
       }).join('') : '<tr><td colspan="7" class="muted" style="text-align:center">Aucun trade sans partiel réel ne correspond à ces filtres.</td></tr>') +
       '</tbody></table></div>' +
       '<div class="bilan hint"><b>' + confBadge + '</b> · ' + mat.n + ' trade' + (mat.n > 1 ? 's' : '') + ' simulé' + (mat.n > 1 ? 's' : '') + (mat.excluded ? ' (' + mat.excluded + ' exclu' + (mat.excluded > 1 ? 's' : '') + ' : ils ont déjà un vrai partiel)' : '') +
-      '. Les trades dont le reste est supposé finir comme le trade réel ne reflètent pas un éventuel changement psychologique.</div></div>';
+      '. Les trades dont le reste est supposé finir comme le trade réel ne reflètent pas un éventuel changement psychologique.</div>';
 
-    return h;
+    return h + anaFold('s:ana-pot', 'Potentiel maximum & analyse des clôtures partielles', potSub, potBody, false);
   }
 
   function anaBehavioral(scoped) {
     const beh = ana.behavioral(scoped);
     const pr = ana.propRisk(scoped);
-    return '<div class="card"><h3>Comportement, sur-trading & réactions aux séries</h3>' +
-      '<div class="sub">Calculé automatiquement à partir des dates, heures et résultats (zéro saisie en plus).</div>' +
-      '<h3 class="h3">Par rang du trade dans la journée</h3>' + tbl('rk', beh.dailyRank, 'Rang du jour', false) +
-      '<h3 class="h3" style="margin-top:18px">Après une perte ou un gros gain</h3>' + tbl('seq', beh.sequence, 'Situation', false) + '</div>' +
-      '<div class="card"><h3>Séries & calibrage du risque Prop Firm</h3>' +
-      '<div class="sub">Mesure tes séries historiques pour dimensionner ton % de risque sans jamais dépendre du capital ni de la taille de lot.</div>' +
-      '<div class="grid g3"><div class="kpi"><div class="k">Pire série de pertes</div><div class="v loss">' + pr.maxLoss + ' de suite</div><div class="s">Meilleure série : ' + pr.maxWin + ' gains</div></div>' +
-      '<div class="kpi"><div class="k">Drawdown max observé</div><div class="v loss">' + (pr.dd > EPS ? '−' + fmt(pr.dd) + ' R' : '0,00 R') + '</div><div class="s">sur ' + pr.n + ' trades</div></div>' +
-      '<div class="kpi"><div class="k">R:R visé moyen</div><div class="v">' + (pr.avgRR !== null ? fmt(pr.avgRR) + ' R' : '—') + '</div><div class="s">' + (pr.rrN ? pr.negRR + ' / ' + pr.rrN + ' avec TP < 1 R (' + fmtPct(pr.negRRPct) + ')' : 'TP non renseignés') + '</div></div></div>' +
-      '<h3 class="h3" style="margin-top:18px">Impact selon ton risque par trade</h3>' +
-      '<div class="tbl-wrap"><table><thead><tr><th>Risque / trade</th><th>Pire série (' + pr.maxLoss + ' P)</th><th>Drawdown max</th><th>Pertes avant −4 %</th><th>Pertes avant −8 %</th><th>Pertes avant −10 %</th></tr></thead><tbody>' +
-      pr.risks.map((r) => '<tr><td>' + fmt(r.pct, 2) + ' %</td><td class="loss">−' + fmt(r.worstStreakPct, 2) + ' %</td><td class="loss">−' + fmt(r.ddPct, 2) + ' %</td><td>' + r.to4 + '</td><td>' + r.to8 + '</td><td>' + r.to10 + '</td></tr>').join('') +
-      '</tbody></table></div></div>';
+    return anaFold('s:ana-beh', 'Comportement, sur-trading & réactions aux séries', 'Calculé automatiquement à partir des dates, heures et résultats.',
+      '<div style="margin-top:0;padding-top:10px"><h3 class="h3">Par rang du trade dans la journée</h3>' + tbl('rk', beh.dailyRank, 'Rang du jour', false) +
+      '<h3 class="h3" style="margin-top:18px">Après une perte ou un gros gain</h3>' + tbl('seq', beh.sequence, 'Situation', false) + '</div>', true) +
+      anaFold('s:ana-risk', 'Séries & calibrage du risque Prop Firm', 'Pire série : ' + pr.maxLoss + ' pertes de suite · Drawdown max : ' + (pr.dd > EPS ? '−' + fmt(pr.dd) + ' R' : '0,00 R'),
+        '<div class="grid g3" style="margin-top:0;padding-top:10px"><div class="kpi"><div class="k">Pire série de pertes</div><div class="v loss">' + pr.maxLoss + ' de suite</div><div class="s">Meilleure série : ' + pr.maxWin + ' gains</div></div>' +
+        '<div class="kpi"><div class="k">Drawdown max observé</div><div class="v loss">' + (pr.dd > EPS ? '−' + fmt(pr.dd) + ' R' : '0,00 R') + '</div><div class="s">sur ' + pr.n + ' trades</div></div>' +
+        '<div class="kpi"><div class="k">R:R visé moyen</div><div class="v">' + (pr.avgRR !== null ? fmt(pr.avgRR) + ' R' : '—') + '</div><div class="s">' + (pr.rrN ? pr.negRR + ' / ' + pr.rrN + ' avec TP < 1 R (' + fmtPct(pr.negRRPct) + ')' : 'TP non renseignés') + '</div></div></div>' +
+        '<h3 class="h3" style="margin-top:18px">Impact selon ton risque par trade</h3>' +
+        '<div class="tbl-wrap"><table><thead><tr><th>Risque / trade</th><th>Pire série (' + pr.maxLoss + ' P)</th><th>Drawdown max</th><th>Pertes avant −4 %</th><th>Pertes avant −8 %</th><th>Pertes avant −10 %</th></tr></thead><tbody>' +
+        pr.risks.map((r) => '<tr><td>' + fmt(r.pct, 2) + ' %</td><td class="loss">−' + fmt(r.worstStreakPct, 2) + ' %</td><td class="loss">−' + fmt(r.ddPct, 2) + ' %</td><td>' + r.to4 + '</td><td>' + r.to8 + '</td><td>' + r.to10 + '</td></tr>').join('') +
+        '</tbody></table></div>', false);
   }
 
   function vAna() {
@@ -643,25 +680,9 @@
       cloud = '<p>Connecté en tant que <b>' + esc(sync.email) + '</b></p><div id="syncInfo" class="bilan">' + syncInfoHtml() + '</div>' +
         '<div class="btns" style="margin-top:12px"><button class="btn" data-a="sync-now">Synchroniser maintenant</button><button class="btn ghost" data-a="logout">Se déconnecter</button></div>';
     }
+    const cfgFold = (k, title, sub, body, defMobile) => fold.wrap('s:cfg-' + k, '<div class="fold-title">' + title + '</div>' + (sub ? '<div class="fold-sub">' + sub + '</div>' : ''), '', '<div style="margin-top:0;padding-top:10px">' + body + '</div>', 'card', true, !!defMobile);
     return msg +
       '<div class="card"><h3>Synchronisation (ordinateur ↔ téléphone)</h3>' + (ui.authMsg ? '<div class="' + (ui.authMsg.ok ? 'ok' : 'err') + '">' + esc(ui.authMsg.t) + '</div>' : '') + cloud + '</div>' +
-      '<div class="grid g2"><div class="card"><h3>Actifs</h3><div class="chips" style="margin-bottom:14px">' + (store.assets.map((a) => chip('asset', a)).join('') || '<span class="hint">Aucun actif</span>') + '</div>' +
-      '<form data-form="asset" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvel actif (ex. US30)" autocapitalize="characters"><button class="btn sm">Ajouter</button></form></div>' +
-      '<div class="card"><h3>Confluences</h3><div class="chips" style="margin-bottom:14px">' + (store.confs.map((a) => chip('conf', a)).join('') || '<span class="hint">Aucune confluence</span>') + '</div>' +
-      '<form data-form="conf" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle confluence"><button class="btn sm">Ajouter</button></form></div></div>' +
-      '<div class="card"><h3>Raisons de mise à BE</h3><div class="sub">Liste proposée dans la section Break-even lorsque tu décides de sécuriser une position.</div><div class="chips" style="margin-bottom:14px">' + (store.motifs.map((a) => chip('motif', a)).join('') || '<span class="hint">Aucune raison</span>') + '</div>' +
-      '<form data-form="motif" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle raison"><button class="btn sm">Ajouter</button></form></div>' +
-      '<div class="card"><h3>Sessions & Killzones</h3><div class="sub">Plages horaires utilisées dans Analyses → Par session. Tu peux ajuster ou ajouter tes killzones LIT.</div>' +
-      '<div class="chips" style="margin-bottom:14px">' + store.sessions.map((s) => chip('session', s.name, s.name + ' (' + s.start + '–' + s.end + ')')).join('') + '</div>' +
-      '<form data-form="session" class="row r3" style="align-items:end"><div class="field" style="margin:0"><label class="f">Nom</label><input type="text" name="name" placeholder="Killzone NY" required></div>' +
-      '<div class="field" style="margin:0"><label class="f">Début</label><input type="time" name="start" value="14:00" required></div>' +
-      '<div class="field" style="margin:0"><label class="f">Fin</label><input type="time" name="end" value="16:00" required></div><div class="btns" style="margin-top:8px"><button class="btn sm">Ajouter la session</button><button type="button" class="btn ghost sm" data-a="reset-sessions">Par défaut</button></div></form>' +
-      '<form data-form="tz" class="btns" style="margin-top:14px;align-items:end"><div style="max-width:220px"><label class="f">Décalage horaire (heures)</label><input type="text" inputmode="decimal" name="tz" value="' + esc(String(store.tzShift)) + '"></div><button class="btn ghost sm">Appliquer</button><span class="hint">Laisse 0 si tes heures sont en heure locale.</span></form></div>' +
-      '<div class="card"><h3>Sauvegarde et restauration</h3><p class="hint">Copie ou télécharge le texte JSON pour garder une sauvegarde. Les captures ne sont pas incluses dans ce texte (elles sont sauvegardées par la synchronisation cloud).</p>' +
-      '<textarea class="code" id="backup" readonly></textarea><div class="btns" style="margin:10px 0 18px"><button class="btn ghost sm" data-a="copy-json">Copier</button><button class="btn ghost sm" data-a="dl-json">Télécharger le fichier</button></div>' +
-      '<label class="f">Restaurer : colle le texte JSON ou choisis un fichier</label><textarea class="code" id="restore" placeholder="{ … }"></textarea>' +
-      '<div class="btns" style="margin-top:10px"><label class="btn ghost sm" style="display:inline-flex;align-items:center;cursor:pointer">Choisir un fichier<input type="file" id="restoreFile" accept=".json,application/json,text/plain" style="display:none"></label>' +
-      '<button class="btn danger sm" data-a="restore" data-confirm="1">Restaurer (remplace tout)</button></div></div>' +
       '<div class="card"><h3>Style de l\'application & démo</h3>' +
       '<div class="sub">Choisis ton ambiance visuelle à tout moment (propre à cet appareil). Ton style Taupe & Crème d\'origine reste intact.</div>' +
       '<div class="theme-grid">' + THEMES.map((t) => {
@@ -673,9 +694,33 @@
       }).join('') + '</div>' +
       '<div class="btns">' +
       (JT.demo.has() ? '<button class="btn ghost sm" data-a="demo-rm">Retirer les trades de démonstration</button>' : '<button class="btn ghost sm" data-a="demo-add">Charger des trades de démonstration</button>') + '</div></div>' +
-      '<div class="card"><h3>Installer l\'application</h3><p><b>iPhone / iPad (Safari)</b> : bouton Partager → « Sur l\'écran d\'accueil ».</p><p><b>Android (Chrome)</b> : menu ⋮ → « Installer l\'application ».</p><p><b>Ordinateur (Chrome / Edge)</b> : icône « Installer » dans la barre d\'adresse.</p>' +
-      '<p class="hint">Version de l\'application : <b>' + APP_VERSION + '</b></p><div class="btns"><button class="btn ghost sm" data-a="force-update">Forcer la mise à jour</button></div><p class="hint">Vide le cache de l\'application et recharge la dernière version. Tes trades ne sont pas touchés.</p></div>' +
-      '<div class="card"><h3>Zone dangereuse</h3><p class="hint">Efface tous les trades (et les captures). Si la synchronisation est active, ils seront aussi effacés du cloud et des autres appareils. Les actifs et confluences sont conservés.</p><button class="btn danger" data-a="wipe" data-confirm="1">Tout effacer</button></div>';
+      '<div class="grid g2">' +
+      cfgFold('assets', 'Actifs', store.assets.length + ' actif' + (store.assets.length > 1 ? 's' : ''),
+        '<div class="chips" style="margin-bottom:14px">' + (store.assets.map((a) => chip('asset', a)).join('') || '<span class="hint">Aucun actif</span>') + '</div>' +
+        '<form data-form="asset" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvel actif (ex. US30)" autocapitalize="characters"><button class="btn sm">Ajouter</button></form>', false) +
+      cfgFold('confs', 'Confluences', store.confs.length + ' confluence' + (store.confs.length > 1 ? 's' : ''),
+        '<div class="chips" style="margin-bottom:14px">' + (store.confs.map((a) => chip('conf', a)).join('') || '<span class="hint">Aucune confluence</span>') + '</div>' +
+        '<form data-form="conf" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle confluence"><button class="btn sm">Ajouter</button></form>', false) + '</div>' +
+      cfgFold('motifs', 'Raisons de mise à BE', store.motifs.length + ' raisons proposées dans le formulaire',
+        '<div class="chips" style="margin-bottom:14px">' + (store.motifs.map((a) => chip('motif', a)).join('') || '<span class="hint">Aucune raison</span>') + '</div>' +
+        '<form data-form="motif" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle raison"><button class="btn sm">Ajouter</button></form>', false) +
+      cfgFold('sessions', 'Sessions & Killzones', store.sessions.length + ' plages horaires · décalage ' + (store.tzShift > 0 ? '+' : '') + store.tzShift + ' h',
+        '<div class="chips" style="margin-bottom:14px">' + store.sessions.map((s) => chip('session', s.name, s.name + ' (' + s.start + '–' + s.end + ')')).join('') + '</div>' +
+        '<form data-form="session" class="row r3" style="align-items:end"><div class="field" style="margin:0"><label class="f">Nom</label><input type="text" name="name" placeholder="Killzone NY" required></div>' +
+        '<div class="field" style="margin:0"><label class="f">Début</label><input type="time" name="start" value="14:00" required></div>' +
+        '<div class="field" style="margin:0"><label class="f">Fin</label><input type="time" name="end" value="16:00" required></div><div class="btns" style="margin-top:8px"><button class="btn sm">Ajouter la session</button><button type="button" class="btn ghost sm" data-a="reset-sessions">Par défaut</button></div></form>' +
+        '<form data-form="tz" class="btns" style="margin-top:14px;align-items:end"><div style="max-width:220px"><label class="f">Décalage horaire (heures)</label><input type="text" inputmode="decimal" name="tz" value="' + esc(String(store.tzShift)) + '"></div><button class="btn ghost sm">Appliquer</button><span class="hint">Laisse 0 si tes heures sont en heure locale.</span></form>', false) +
+      cfgFold('backup', 'Sauvegarde et restauration', 'Exporter ou restaurer au format JSON',
+        '<p class="hint" style="margin-top:0">Copie ou télécharge le texte JSON pour garder une sauvegarde. Les captures ne sont pas incluses dans ce texte (elles sont sauvegardées par la synchronisation cloud).</p>' +
+        '<textarea class="code" id="backup" readonly></textarea><div class="btns" style="margin:10px 0 18px"><button class="btn ghost sm" data-a="copy-json">Copier</button><button class="btn ghost sm" data-a="dl-json">Télécharger le fichier</button></div>' +
+        '<label class="f">Restaurer : colle le texte JSON ou choisis un fichier</label><textarea class="code" id="restore" placeholder="{ … }"></textarea>' +
+        '<div class="btns" style="margin-top:10px"><label class="btn ghost sm" style="display:inline-flex;align-items:center;cursor:pointer">Choisir un fichier<input type="file" id="restoreFile" accept=".json,application/json,text/plain" style="display:none"></label>' +
+        '<button class="btn danger sm" data-a="restore" data-confirm="1">Restaurer (remplace tout)</button></div>', false) +
+      cfgFold('install', 'Installer l\'application & mise à jour', 'Version ' + APP_VERSION,
+        '<p style="margin-top:0"><b>iPhone / iPad (Safari)</b> : bouton Partager → « Sur l\'écran d\'accueil ».</p><p><b>Android (Chrome)</b> : menu ⋮ → « Installer l\'application ».</p><p><b>Ordinateur (Chrome / Edge)</b> : icône « Installer » dans la barre d\'adresse.</p>' +
+        '<p class="hint">Version de l\'application : <b>' + APP_VERSION + '</b></p><div class="btns"><button class="btn ghost sm" data-a="force-update">Forcer la mise à jour</button></div><p class="hint">Vide le cache de l\'application et recharge la dernière version. Tes trades ne sont pas touchés.</p>', false) +
+      cfgFold('danger', 'Zone dangereuse', 'Effacer tous les trades',
+        '<p class="hint" style="margin-top:0">Efface tous les trades (et les captures). Si la synchronisation est active, ils seront aussi effacés du cloud et des autres appareils. Les actifs et confluences sont conservés.</p><button class="btn danger" data-a="wipe" data-confirm="1">Tout effacer</button>', false);
   }
 
   /* ---------- Rendu général ---------- */
@@ -754,6 +799,11 @@
       case 'period': ui.period.preset = el.dataset.p; return render();
       case 'anatab': ui.anaTab = el.dataset.t; return render();
       case 'filt-conf': { const c = el.dataset.c, i = ui.filt.c.indexOf(c); if (i >= 0) ui.filt.c.splice(i, 1); else ui.filt.c.push(c); return render(); }
+      case 'fold-trades': {
+        const keys = Array.from(document.querySelectorAll('.fold-card[data-tid]')).map((x) => 't:' + x.dataset.tid);
+        fold.setAll('.fold-card[data-tid]', keys, el.dataset.v === '1');
+        return;
+      }
       case 'filt-reset': ui.filt = { s: '', res: '', c: [] }; return render();
       case 'check-be': ui.filt = { s: '', res: 'be', c: [] }; return go('hist');
       case 'check-mfe': ui.filt = { s: '', res: 'mfe', c: [] }; return go('hist');
@@ -831,6 +881,11 @@
   }
 
   document.addEventListener('click', (e) => {
+    const fHead = e.target.closest('[data-fold]');
+    if (fHead) {
+      fold.toggle(fHead, fHead.dataset.fold, fHead.dataset.dd === '1', fHead.dataset.dm === '1');
+      return;
+    }
     const g = e.target.closest('[data-go]');
     if (g) { e.preventDefault(); if (g.dataset.go === 'acc' && ui.view === 'acc' && JT.accUI) JT.accUI.openList(); return go(g.dataset.go); }
     const accEl = e.target.closest('[data-acc]');
