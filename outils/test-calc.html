@@ -52,6 +52,28 @@ eq('n clôturés', s.n, 4); eq('ouverts', s.open, 1); eq('total', s.total, 2); e
 eq('PF', s.pf, 5 / 3); eq('avg', s.avg, 0.5); eq('avgWin', s.avgWin, 2.5); eq('avgLoss', s.avgLoss, -1.5);
 // courbe: 2,1,-1,2 -> pic 2, creux -1 => DD 3
 eq('drawdown', s.dd, 3); eq('best', s.best, 3); eq('worst', s.worst, -2); eq('plan', s.plan, 2 / 3);
+// --- Potentiel non réalisé ---
+a = c.analyze({ en: 100, st: 99, tp: 103, ex: 100, pt: [], be: true, bo: 'tp', mfe: 3 });
+eq('R manqué au pic (BE, mfe 3)', a.missedPeak, 3); eq('R réalisé inchangé', a.rReal, 0);
+a = c.analyze({ en: 100, st: 99, ex: 102, pt: [], mfe: 2.5 }); eq('manqué sur gagnant', a.missedPeak, 0.5);
+a = c.analyze({ en: 100, st: 99, ex: 102, pt: [] }); eq('sans mfe = null', a.missedPeak, null);
+const P = [
+  { id: 'A', d: '2025-02-03', h: '09:00', en: 100, st: 99, tp: 103, ex: 100, pt: [], be: true, bo: 'tp', mfe: 3 },
+  { id: 'B', d: '2025-02-04', h: '09:00', en: 100, st: 99, ex: 99, pt: [], mfe: 0.5 },
+  { id: 'C', d: '2025-02-05', h: '09:00', en: 100, st: 99, ex: 103, pt: [], mfe: 3 },
+  { id: 'D', d: '2025-02-06', h: '09:00', en: 100, st: 99, ex: 101, pt: [] },              // sans mfe : ignoré
+];
+const pot = c.potential(P);
+eq('potentiel n', pot.n, 3); eq('potentiel manqué total', pot.missed, 3.5); eq('potentiel BE', pot.missedBE, 3); eq('mfe moyen', pot.avgMfe, (3 + 0.5 + 3) / 3);
+const th = c.thresholds(P);
+const t2 = th.find((x) => x.k === 2); eq('atteint +2R', t2.n, 2); eq('finis <=0 après +2R', t2.back, 1); eq('dont BE', t2.backBE, 1);
+const sm = c.simulate(P, 0.5);
+eq('sim réel total', sm.rows[0].s.total, 2);
+eq('sim partiel 50% à +2R', sm.rows.find((r) => r.k === 2).s.total, 2.5);
+eq('sim partiel 50% à +1R', sm.rows.find((r) => r.k === 1).s.total, 1.5);
+eq('sim n', sm.n, 3);
+const sx = c.simulate([{ id: 'E', d: '2025-02-07', h: '09:00', en: 100, st: 99, ex: 100, pt: [{ p: 50, x: 101 }], mfe: 2 }], 0.5);
+eq('trade avec vrai partiel exclu', sx.n, 0); eq('exclus comptés', sx.excluded, 1);
 eq('fmtR', c.fmtR(1.236), '+1,24 R'); eq('fmtR neg', c.fmtR(-0.5), '-0,50 R'); eq('fmtR inf', c.fmtR(Infinity), '∞');
 document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
 </script>
