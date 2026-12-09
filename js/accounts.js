@@ -31,7 +31,11 @@
       balance: c.num(e.balance),
       tp: Math.max(0, Math.round(c.num(e.tp) || 0)),
       sl: Math.max(0, Math.round(c.num(e.sl) || 0)),
-      payout: e.payout && c.num(e.payout.amount) > 0 ? { amount: c.num(e.payout.amount), date: e.payout.date || String(e.ts || '').slice(0, 10) } : null,
+      payout: e.payout && c.num(e.payout.amount) > 0 ? {
+        amount: c.num(e.payout.amount),
+        netEur: c.num(e.payout.netEur) !== null && c.num(e.payout.netEur) >= 0 ? c.num(e.payout.netEur) : null,
+        date: e.payout.date || String(e.ts || '').slice(0, 10),
+      } : null,
       milestone: e.milestone && e.milestone.type ? { type: e.milestone.type, label: e.milestone.label || '', date: e.milestone.date || String(e.ts || '').slice(0, 10) } : null,
       loss: e.loss && e.loss.reason ? { reason: e.loss.reason, detail: e.loss.detail || '', date: e.loss.date || String(e.ts || '').slice(0, 10) } : null,
       note: e.note || '',
@@ -131,19 +135,22 @@
   function enrichPhase(phase) {
     const raw = sortEntries(phase.entries || []);
     let prevBal = phase.startBalance;
-    let cumPayout = 0, cumTp = 0, cumSl = 0;
+    let cumPayout = 0, cumPayoutNet = 0, payoutNetCount = 0, cumTp = 0, cumSl = 0;
     const list = raw.map((e) => {
       const rawDelta = e.balance - prevBal;
       const payoutAmt = e.payout ? e.payout.amount : 0;
+      const payoutNet = e.payout && e.payout.netEur !== null ? e.payout.netEur : 0;
+      if (e.payout && e.payout.netEur !== null) payoutNetCount++;
       // Un retrait diminue le solde sans être une perte de trading
       const tradingDelta = rawDelta + payoutAmt;
       cumPayout += payoutAmt;
+      cumPayoutNet += payoutNet;
       cumTp += e.tp;
       cumSl += e.sl;
       const cumProfit = (e.balance - phase.startBalance) + cumPayout;
       const cumPct = phase.startBalance > 0 ? (cumProfit / phase.startBalance) * 100 : 0;
       prevBal = e.balance;
-      return Object.assign({}, e, { rawDelta, tradingDelta, payoutAmt, cumPayout, cumProfit, cumPct });
+      return Object.assign({}, e, { rawDelta, tradingDelta, payoutAmt, payoutNet, cumPayout, cumPayoutNet, cumProfit, cumPct });
     });
     const last = list[list.length - 1] || null;
     return {
@@ -153,8 +160,8 @@
       lastRawDelta: last ? last.rawDelta : null,
       totalProfit: last ? last.cumProfit : 0,
       profitPct: last ? last.cumPct : 0,
-      cumPayout, cumTp, cumSl,
-      payouts: list.filter((e) => e.payout).map((e) => ({ date: e.payout.date, amount: e.payout.amount, ts: e.ts, entryId: e.id })),
+      cumPayout, cumPayoutNet, payoutNetCount, cumTp, cumSl,
+      payouts: list.filter((e) => e.payout).map((e) => ({ date: e.payout.date, amount: e.payout.amount, netEur: e.payout.netEur, ts: e.ts, entryId: e.id })),
       milestones: list.filter((e) => e.milestone).map((e) => ({ type: e.milestone.type, label: e.milestone.label, date: e.milestone.date, ts: e.ts, entryId: e.id })),
       losses: list.filter((e) => e.loss).map((e) => ({ reason: e.loss.reason, detail: e.loss.detail, date: e.loss.date, ts: e.ts, entryId: e.id })),
     };
@@ -230,7 +237,7 @@
       dailyDdPct, dailyAllowance, dayRef, dailyFloor, dailyRoom, dailyIndicative,
       tp: enr.cumTp, sl: enr.cumSl, ratio: enr.cumSl > 0 ? enr.cumTp / enr.cumSl : (enr.cumTp > 0 ? Infinity : null),
       periodTp: pTp, periodSl: pSl, periodRatio: pSl > 0 ? pTp / pSl : (pTp > 0 ? Infinity : null),
-      payoutTotal: enr.cumPayout, payoutCount: enr.payouts.length,
+      payoutTotal: enr.cumPayout, payoutNetTotal: enr.cumPayoutNet, payoutNetCount: enr.payoutNetCount, payoutCount: enr.payouts.length,
       payouts: enr.payouts, milestones: enr.milestones, losses: enr.losses,
       entries: enr.list,
     };
@@ -239,14 +246,14 @@
   function accountStats(acc, period) {
     const phStats = acc.phases.map((p) => phaseStats(p, period));
     const active = phStats[acc.phaseIndex] || phStats[phStats.length - 1];
-    let totalTp = 0, totalSl = 0, periodTp = 0, periodSl = 0, totalPayout = 0, payoutCount = 0;
+    let totalTp = 0, totalSl = 0, periodTp = 0, periodSl = 0, totalPayout = 0, totalPayoutNet = 0, payoutNetCount = 0, payoutCount = 0;
     const allPayouts = [], allMilestones = [];
     phStats.forEach((ps, idx) => {
       const ph = acc.phases[idx];
       totalTp += ps.tp; totalSl += ps.sl;
       periodTp += ps.periodTp; periodSl += ps.periodSl;
-      totalPayout += ps.payoutTotal; payoutCount += ps.payoutCount;
-      ps.payouts.forEach((x) => allPayouts.push(Object.assign({ phaseLabel: ph.label }, x)));
+      totalPayout += ps.payoutTotal; totalPayoutNet += ps.payoutNetTotal; payoutNetCount += ps.payoutNetCount; payoutCount += ps.payoutCount;
+      ps.payouts.forEach((x) => allPayouts.push(Object.assign({ phaseIndex: idx, phaseLabel: ph.label }, x)));
       ps.milestones.forEach((x) => allMilestones.push(Object.assign({ phaseLabel: ph.label }, x)));
     });
     const events = (acc.events || []).slice().sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
@@ -255,28 +262,28 @@
       active, phStats,
       totalTp, totalSl, ratio: totalSl > 0 ? totalTp / totalSl : (totalTp > 0 ? Infinity : null),
       periodTp, periodSl, periodRatio: periodSl > 0 ? periodTp / periodSl : (periodTp > 0 ? Infinity : null),
-      totalPayout, payoutCount, allPayouts, allMilestones, events, passedPhases,
+      totalPayout, totalPayoutNet, payoutNetCount, payoutCount, allPayouts, allMilestones, events, passedPhases,
     };
   }
 
   function portfolioStats(accounts, period) {
     let activeCount = 0, challengeCount = 0, fundedCount = 0, lostCount = 0, passedCount = 0;
     let activeCapital = 0, fundedCapital = 0, totalProfitActive = 0;
-    let totalPayout = 0, payoutCount = 0, totalTp = 0, totalSl = 0, periodTp = 0, periodSl = 0;
+    let totalPayout = 0, totalPayoutNet = 0, payoutNetCount = 0, payoutCount = 0, totalTp = 0, totalSl = 0, periodTp = 0, periodSl = 0;
     accounts.forEach((a) => {
       const st = accountStats(a, period);
       if (a.status === 'challenge') { activeCount++; challengeCount++; activeCapital += a.size; totalProfitActive += st.active.totalProfit; }
       else if (a.status === 'funded') { activeCount++; fundedCount++; activeCapital += a.size; fundedCapital += a.size; totalProfitActive += st.active.totalProfit; }
       else if (a.status === 'failed') lostCount++;
       else if (a.status === 'passed') passedCount++;
-      totalPayout += st.totalPayout; payoutCount += st.payoutCount;
+      totalPayout += st.totalPayout; totalPayoutNet += st.totalPayoutNet; payoutNetCount += st.payoutNetCount; payoutCount += st.payoutCount;
       totalTp += st.totalTp; totalSl += st.totalSl;
       periodTp += st.periodTp; periodSl += st.periodSl;
     });
     return {
       totalAccounts: accounts.length, activeCount, challengeCount, fundedCount, lostCount, passedCount,
       activeCapital, fundedCapital, totalProfitActive,
-      totalPayout, payoutCount,
+      totalPayout, totalPayoutNet, payoutNetCount, payoutCount,
       totalTp, totalSl, ratio: totalSl > 0 ? totalTp / totalSl : (totalTp > 0 ? Infinity : null),
       periodTp, periodSl, periodRatio: periodSl > 0 ? periodTp / periodSl : (periodTp > 0 ? Infinity : null),
     };
@@ -290,7 +297,7 @@
     if (e.balance === null) throw new Error('Solde invalide.');
     ph.entries.push(e);
     if (e.payout) {
-      a.events.push({ id: uid(), entryId: e.id, type: 'payout', date: e.payout.date, ts: e.ts, phaseKey: ph.key, phaseLabel: ph.label, amount: e.payout.amount, label: 'Payout retiré : ' + fmtUsd(e.payout.amount, false) });
+      a.events.push({ id: uid(), entryId: e.id, type: 'payout', date: e.payout.date, ts: e.ts, phaseKey: ph.key, phaseLabel: ph.label, amount: e.payout.amount, netEur: e.payout.netEur, label: payoutLabel(e.payout) });
     }
     if (e.milestone) {
       a.events.push({ id: uid(), entryId: e.id, type: 'milestone', date: e.milestone.date, ts: e.ts, phaseKey: ph.key, phaseLabel: ph.label, milestoneType: e.milestone.type, label: e.milestone.label || milestoneTitle(e.milestone.type) });
@@ -300,6 +307,24 @@
     }
     a.ua = Date.now();
     return { account: a, entry: e };
+  }
+
+  function payoutLabel(p) {
+    return 'Payout : ' + fmtUsd(p.amount, false) + ' brut' + (p.netEur !== null && p.netEur !== undefined ? ' → ' + fmtEur(p.netEur) + ' net' : '');
+  }
+
+  function updatePayoutNet(acc, phaseIndex, entryId, netEur) {
+    const a = normAccount(acc);
+    const ph = a.phases[phaseIndex];
+    if (!ph) return a;
+    const e = ph.entries.find((x) => x.id === entryId);
+    if (!e || !e.payout) return a;
+    const v = c.num(netEur);
+    e.payout.netEur = v !== null && v >= 0 ? v : null;
+    const ev = a.events.find((x) => x.entryId === entryId && x.type === 'payout');
+    if (ev) { ev.netEur = e.payout.netEur; ev.label = payoutLabel(e.payout); }
+    a.ua = Date.now();
+    return a;
   }
 
   function removeEntry(acc, phaseIndex, entryId) {
@@ -364,7 +389,7 @@
     return { challenge: 'Challenge', funded: 'Financé', paused: 'En pause', failed: 'Perdu', passed: 'Validé' }[s] || s;
   }
 
-  function fmtUsd(n, signed) {
+  function fmtCur(n, unit, signed) {
     if (n === null || n === undefined || !isFinite(n)) return '—';
     const abs = Math.abs(n);
     const d = Math.abs(abs - Math.round(abs)) < 0.005 ? 0 : 2;
@@ -372,8 +397,10 @@
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
     const str = d ? parts.join(',') : parts[0];
     const sign = n < -0.005 ? '−' : (signed && n > 0.005 ? '+' : '');
-    return sign + str + ' $';
+    return sign + str + ' ' + unit;
   }
+  const fmtUsd = (n, signed) => fmtCur(n, '$', signed);
+  const fmtEur = (n, signed) => fmtCur(n, '€', signed);
   function fmtPct1(n, signed) {
     if (n === null || n === undefined || !isFinite(n)) return '—';
     const s = Math.abs(n).toFixed(2).replace('.', ',');
@@ -385,7 +412,7 @@
     uid, todayIso, nowTs, tradingUtcDay,
     normEntry, normPhase, normAccount, createAccount,
     sortEntries, enrichPhase, phaseStats, accountStats, portfolioStats,
-    addEntry, removeEntry, advancePhase, markLost,
-    milestoneTitle, lossTitle, statusLabel, fmtUsd, fmtPct1,
+    addEntry, updatePayoutNet, removeEntry, advancePhase, markLost,
+    milestoneTitle, lossTitle, statusLabel, fmtUsd, fmtEur, fmtPct1,
   };
 })();

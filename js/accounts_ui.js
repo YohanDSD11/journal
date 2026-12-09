@@ -5,7 +5,7 @@
   const JT = (window.JT = window.JT || {});
   const { calc, store, firms, accounts: A, ana } = JT;
   const { num, fmt } = calc;
-  const { fmtUsd, fmtPct1 } = A;
+  const { fmtUsd, fmtEur, fmtPct1 } = A;
 
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clsUsd = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > 0.005 ? 'gain' : n < -0.005 ? 'loss' : '');
@@ -24,6 +24,13 @@
     upd: null,             // brouillon actualisation
     err: [],
   };
+
+  function payoutKpiSummary(netEur, netCount, grossUsd, count, extra) {
+    const val = netCount > 0 ? fmtEur(netEur) + ' net' : fmtUsd(grossUsd);
+    const missing = count - netCount;
+    const sub = (netCount > 0 ? fmtUsd(grossUsd) + ' brut · ' : '') + count + ' retrait' + (count > 1 ? 's' : '') + (extra || '') + (netCount > 0 && missing > 0 ? ' · ' + missing + ' sans net €' : '');
+    return { val, sub };
+  }
 
   function getAcc(id) { return store.getAccount(id || st.accId); }
 
@@ -91,7 +98,7 @@
       kpi('Comptes actifs', String(pf.activeCount), '', pf.challengeCount + ' éval · ' + pf.fundedCount + ' financé' + (pf.fundedCount > 1 ? 's' : '') + (pf.lostCount ? ' · ' + pf.lostCount + ' perdu' + (pf.lostCount > 1 ? 's' : '') : '')) +
       kpi('Capital actif', fmtUsd(pf.activeCapital), '', pf.fundedCapital ? 'dont ' + fmtUsd(pf.fundedCapital) + ' financé' : 'en évaluation') +
       kpi('Profit / Perte', fmtUsd(pf.totalProfitActive, true), clsUsd(pf.totalProfitActive), 'phases actives') +
-      kpi('Payouts cumulés', fmtUsd(pf.totalPayout), pf.totalPayout > 0 ? 'gain' : '', pf.payoutCount + ' retrait' + (pf.payoutCount > 1 ? 's' : '') + ' (tous comptes)') +
+      (() => { const p = payoutKpiSummary(pf.totalPayoutNet, pf.payoutNetCount, pf.totalPayout, pf.payoutCount, ' (tous comptes)'); return kpi('Payouts cumulés', p.val, (pf.totalPayoutNet > 0 || pf.totalPayout > 0) ? 'gain' : '', p.sub); })() +
       kpi('TP / SL', pf.periodTp + ' / ' + pf.periodSl, '', 'Ratio : ' + fmtRatio(pf.periodTp, pf.periodSl)) +
       '</div>';
 
@@ -123,7 +130,7 @@
         '<div>Solde actuel<b>' + fmtUsd(act.currentBalance) + '</b></div>' +
         '<div>Profit / Perte<b class="' + clsUsd(act.totalProfit) + '">' + fmtUsd(act.totalProfit, true) + ' (' + fmtPct1(act.profitPct, true) + ')</b></div>' +
         '<div>TP / SL<b>' + s.periodTp + ' / ' + s.periodSl + ' <span class="muted" style="font-weight:400">(' + fmtRatio(s.periodTp, s.periodSl) + ')</span></b></div>' +
-        '<div>Payouts<b>' + fmtUsd(s.totalPayout) + ' <span class="muted" style="font-weight:400">(' + s.payoutCount + ')</span></b></div></div>' +
+        '<div>Payouts<b>' + (s.payoutNetCount > 0 ? fmtEur(s.totalPayoutNet) + ' net <span class="muted" style="font-weight:400">(' + fmtUsd(s.totalPayout) + ')</span>' : fmtUsd(s.totalPayout) + ' <span class="muted" style="font-weight:400">(' + s.payoutCount + ')</span>') + '</b></div></div>' +
         prog +
         '<div class="btns" style="margin-top:14px">' +
         (acc.status !== 'failed' && acc.status !== 'passed' ? '<button class="btn sm" data-acc="open-upd" data-id="' + esc(acc.id) + '">Actualiser</button>' : '') +
@@ -201,7 +208,7 @@
       accId: acc.id,
       balance: String(s.active.currentBalance),
       tp: 0, sl: 0,
-      hasPayout: false, payoutAmt: '', payoutDate: A.todayIso(),
+      hasPayout: false, payoutAmt: '', payoutNet: '', payoutDate: A.todayIso(),
       hasMilestone: false, milestoneType: defMs, milestoneLabel: '', milestoneDate: A.todayIso(),
       hasLoss: false, lossReason: 'daily_dd', lossDetail: '', lossDate: A.todayIso(),
       note: '', ts: A.nowTs(),
@@ -213,10 +220,11 @@
     const bal = num(u.balance);
     if (bal === null) return 'Saisis le solde total actuel affiché sur ton espace Prop Firm.';
     const pay = u.hasPayout ? (num(u.payoutAmt) || 0) : 0;
+    const payNet = u.hasPayout ? num(u.payoutNet) : null;
     const varTrading = (bal - s.currentBalance) + pay;
     const profitPhase = (bal - s.startBalance) + s.payoutTotal + pay;
     let h = 'Variation trading : <b class="' + clsUsd(varTrading) + '">' + fmtUsd(varTrading, true) + '</b>' +
-      (pay > 0 ? ' (après retrait de ' + fmtUsd(pay) + ')' : '') +
+      (pay > 0 ? ' (après retrait ' + fmtUsd(pay) + (payNet !== null ? ' / ' + fmtEur(payNet) + ' net' : '') + ')' : '') +
       ' · Profit phase : <b class="' + clsUsd(profitPhase) + '">' + fmtUsd(profitPhase, true) + '</b>';
     if (s.hasTarget) {
       const pct = ((bal - s.startBalance) / (s.targetBalance - s.startBalance)) * 100;
@@ -252,7 +260,8 @@
       '<button type="button" class="btn ghost sm" data-acc="cnt" data-f="sl" data-d="1">+</button></div></div></div>' +
 
       '<div class="field"><label class="f">Un payout a-t-il été effectué depuis la dernière actualisation ?</label><div class="chips">' + toggle('hasPayout', false, 'Non') + toggle('hasPayout', true, 'Oui') + '</div></div>' +
-      (u.hasPayout ? '<div class="row r2"><div class="field"><label class="f">Montant du payout ($)</label><input type="text" inputmode="decimal" data-accu="payoutAmt" value="' + esc(u.payoutAmt) + '" placeholder="ex. 2 500"></div>' +
+      (u.hasPayout ? '<div class="row r3"><div class="field"><label class="f">Payout brut ($)</label><input type="text" inputmode="decimal" data-accu="payoutAmt" value="' + esc(u.payoutAmt) + '" placeholder="ex. 250"></div>' +
+        '<div class="field"><label class="f">Payout Net (€)</label><input type="text" inputmode="decimal" data-accu="payoutNet" value="' + esc(u.payoutNet) + '" placeholder="ex. 140 (banque)"></div>' +
         '<div class="field"><label class="f">Date du payout</label><input type="date" data-accu="payoutDate" value="' + esc(u.payoutDate) + '"></div></div>' : '') +
 
       '<div class="field"><label class="f">Un objectif ou une étape a-t-il été validé ?</label><div class="chips">' + toggle('hasMilestone', false, 'Non') + toggle('hasMilestone', true, 'Oui') + '</div></div>' +
@@ -308,7 +317,9 @@
       '<div class="btns">' +
       (acc.status !== 'failed' && acc.status !== 'passed' ? '<button class="btn" data-acc="open-upd" data-id="' + esc(acc.id) + '">Actualiser le solde</button>' : '') +
       (nextPhaseObj ? '<button class="btn ghost sm" data-acc="advance" data-confirm="1" data-cl="Passer en ' + esc(nextPhaseObj.label) + ' ?">Passer en ' + esc(nextPhaseObj.label) + '</button>' : '') +
-      '</div></div>';
+      '</div></div>' +
+      (st.err.length ? '<div class="err">' + st.err.map(esc).join('<br>') + '</div>' : '');
+    st.err = [];
 
     if (st.pendingAdvance && st.pendingAdvance.accId === acc.id && nextPhaseObj) {
       h += '<div class="ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
@@ -331,7 +342,7 @@
       kpi('Profit / Perte', fmtUsd(ps.totalProfit, true), clsUsd(ps.totalProfit), fmtPct1(ps.profitPct, true) + (ps.lastDelta !== null ? ' · Dern. maj : ' + fmtUsd(ps.lastDelta, true) : '')) +
       (ps.hasTarget
         ? kpi('Objectif +' + fmt(ps.targetPct, 0) + ' %', fmt(ps.progressPct, 2) + ' %', ps.progressPct >= 100 ? 'gain' : '', 'Reste : ' + fmtUsd(ps.remainingToTarget) + ' (cible ' + fmtUsd(ps.targetBalance) + ')')
-        : kpi('Payouts phase', fmtUsd(ps.payoutTotal), ps.payoutTotal > 0 ? 'gain' : '', ps.payoutCount + ' retrait' + (ps.payoutCount > 1 ? 's' : ''))) +
+        : (() => { const p = payoutKpiSummary(ps.payoutNetTotal, ps.payoutNetCount, ps.payoutTotal, ps.payoutCount); return kpi('Payouts phase', p.val, (ps.payoutNetTotal > 0 || ps.payoutTotal > 0) ? 'gain' : '', p.sub); })()) +
       kpi('Marge DD max', fmtUsd(ps.distMax), ps.distMax <= 0 ? 'loss' : '', 'Plancher ' + (ps.ddType === 'trailing' ? 'estimé ' : '') + fmtUsd(ps.maxFloor)) +
       kpi('Marge jour (indic.)', ps.dailyRoom !== null ? fmtUsd(ps.dailyRoom) : '—', '', ps.dailyFloor !== null ? 'Plancher ≈ ' + fmtUsd(ps.dailyFloor) + ' (21h UTC)' : 'Actualise chaque soir') +
       '</div>';
@@ -343,7 +354,7 @@
       '<div class="grid g3">' +
       kpi('TP / SL (période)', full.periodTp + ' / ' + full.periodSl, '', 'Ratio : ' + fmtRatio(full.periodTp, full.periodSl)) +
       kpi('TP / SL (total compte)', full.totalTp + ' / ' + full.totalSl, '', 'Ratio global : ' + fmtRatio(full.totalTp, full.totalSl)) +
-      kpi('Payouts totaux', fmtUsd(full.totalPayout), full.totalPayout > 0 ? 'gain' : '', full.payoutCount + ' retrait' + (full.payoutCount > 1 ? 's' : '') + ' · ' + full.passedPhases + ' phase' + (full.passedPhases > 1 ? 's' : '') + ' validée' + (full.passedPhases > 1 ? 's' : '')) +
+      (() => { const p = payoutKpiSummary(full.totalPayoutNet, full.payoutNetCount, full.totalPayout, full.payoutCount, ' · ' + full.passedPhases + ' phase' + (full.passedPhases > 1 ? 's' : '') + ' validée' + (full.passedPhases > 1 ? 's' : '')); return kpi('Payouts totaux', p.val, (full.totalPayoutNet > 0 || full.totalPayout > 0) ? 'gain' : '', p.sub); })() +
       '</div></div>';
 
     // Grandes règles (accordéon)
@@ -380,7 +391,7 @@
       h += rev.length ? '<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Solde</th><th>Var. trading</th><th>TP</th><th>SL</th><th>Événement</th><th></th></tr></thead><tbody>' +
         rev.map((e) => {
           const evs = [];
-          if (e.payout) evs.push('Payout ' + fmtUsd(e.payout.amount));
+          if (e.payout) evs.push('Payout ' + fmtUsd(e.payout.amount) + ' brut' + (e.payout.netEur !== null ? ' (' + fmtEur(e.payout.netEur) + ' net)' : ''));
           if (e.milestone) evs.push(e.milestone.label || A.milestoneTitle(e.milestone.type));
           if (e.loss) evs.push(A.lossTitle(e.loss.reason));
           if (e.note) evs.push(e.note);
@@ -389,9 +400,18 @@
         }).join('') + '</tbody></table></div>'
         : '<div class="empty muted" style="padding:14px">Aucune actualisation enregistrée sur cette phase.</div>';
     } else {
-      h += full.events.length ? '<ul class="rules-list" style="margin-top:4px">' +
+      if (full.allPayouts.length) {
+        h += '<h3 class="h3" style="margin-top:6px">Historique des payouts</h3>' +
+          '<div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Date</th><th>Phase</th><th>Brut ($)</th><th>Payout Net (€)</th><th></th></tr></thead><tbody>' +
+          full.allPayouts.slice().reverse().map((p) => '<tr><td>' + esc(p.date) + '</td><td>' + esc(p.phaseLabel) + '</td><td>' + fmtUsd(p.amount) + '</td>' +
+            '<td colspan="2"><form data-form="payout-net" data-p="' + p.phaseIndex + '" data-id="' + esc(p.entryId) + '" class="btns" style="justify-content:flex-end;flex-wrap:nowrap;gap:6px">' +
+            '<input type="text" inputmode="decimal" name="net" value="' + esc(p.netEur !== null && p.netEur !== undefined ? String(p.netEur) : '') + '" placeholder="€ net" style="width:96px;min-height:34px;padding:4px 8px">' +
+            '<button class="btn ghost sm">OK</button></form></td></tr>').join('') +
+          '</tbody></table></div>';
+      }
+      h += '<h3 class="h3">Journal des événements</h3>' + (full.events.length ? '<ul class="rules-list" style="margin-top:4px">' +
         full.events.map((ev) => '<li><b>' + esc(ev.date || String(ev.ts || '').slice(0, 10)) + '</b> <span class="tag">' + esc(ev.phaseLabel || '') + '</span> — ' + esc(ev.label) + '</li>').join('') +
-        '</ul>' : '<div class="empty muted" style="padding:14px">Aucun événement (payout, objectif, passage de phase, perte) enregistré pour le moment.</div>';
+        '</ul>' : '<div class="empty muted" style="padding:14px">Aucun événement (payout, objectif, passage de phase, perte) enregistré pour le moment.</div>');
     }
     h += '</div>';
 
@@ -437,16 +457,18 @@
     const bal = num(u.balance);
     const tp = Math.round(num(u.tp) || 0), sl = Math.round(num(u.sl) || 0);
     const payAmt = u.hasPayout ? num(u.payoutAmt) : null;
+    const payNet = u.hasPayout && u.payoutNet.trim() !== '' ? num(u.payoutNet) : null;
     const e = [];
     if (bal === null || bal < 0) e.push('Solde actuel invalide.');
     if (tp < 0 || sl < 0) e.push('Les compteurs TP et SL ne peuvent pas être négatifs.');
-    if (u.hasPayout && (payAmt === null || payAmt <= 0)) e.push('Indique un montant de payout supérieur à 0.');
+    if (u.hasPayout && (payAmt === null || payAmt <= 0)) e.push('Indique un montant de payout brut supérieur à 0.');
+    if (u.hasPayout && u.payoutNet.trim() !== '' && (payNet === null || payNet < 0)) e.push('Payout Net (€) invalide.');
     if (u.hasPayout && !u.payoutDate) e.push('La date du payout est obligatoire.');
     if (e.length) { st.err = e; return false; }
 
     const res = A.addEntry(acc, {
       ts: u.ts || A.nowTs(), balance: bal, tp, sl, note: u.note.trim(),
-      payout: u.hasPayout ? { amount: payAmt, date: u.payoutDate } : null,
+      payout: u.hasPayout ? { amount: payAmt, netEur: payNet, date: u.payoutDate } : null,
       milestone: u.hasMilestone ? { type: u.milestoneType, label: u.milestoneLabel.trim(), date: u.milestoneDate } : null,
       loss: u.hasLoss ? { reason: u.lossReason, detail: u.lossDetail.trim(), date: u.lossDate } : null,
     });
@@ -557,6 +579,15 @@
       const v = num(fd.get('peak'));
       acc.phases[acc.phaseIndex].maxEquityHint = v && v > acc.size ? v : null;
       store.saveAccount(acc);
+      rerender();
+      return true;
+    }
+    if (f.dataset.form === 'payout-net') {
+      const acc = getAcc(); if (!acc) return false;
+      const raw = String(fd.get('net') || '').trim();
+      const v = raw === '' ? null : num(raw);
+      if (raw !== '' && (v === null || v < 0)) { st.err = ['Payout Net (€) invalide.']; rerender(); return true; }
+      store.saveAccount(A.updatePayoutNet(acc, +f.dataset.p, f.dataset.id, v));
       rerender();
       return true;
     }
