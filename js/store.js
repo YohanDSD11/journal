@@ -4,6 +4,7 @@
   const KEY = 'jt:v2', KEY_V1 = 'jt:v1', KEY_SET = 'jt:set';
   const DEF_ASSETS = ['XAUUSD', 'NAS100', 'GER40', 'DOWJONES', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD'];
   const DEF_CONFS = ['Zone d\'inducement', 'IPA', 'Support', 'Résistance'];
+  const DEF_MOTIFS = ['Peur de perdre le gain latent', 'Annonce / news', 'Zone ou structure cassée', 'Fin de session', 'Gestion trop prudente', 'Autre'];
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const now = () => Date.now();
@@ -14,8 +15,9 @@
   const saveSettings = () => localStorage.setItem(KEY_SET, JSON.stringify(settings));
 
   /* ---------- Données ---------- */
-  let data = { v: 2, trades: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), cfgUa: 0, tomb: {} };
+  let data = { v: 2, trades: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), motifs: DEF_MOTIFS.slice(), cfgUa: 0, tomb: {} };
 
+  function numOrNull(v) { const n = JT.calc.num(v); return n === null ? null : n; }
   function normTrade(t) {
     return {
       id: t.id || uid(), d: t.d || '', h: t.h || '', s: t.s || '',
@@ -23,6 +25,8 @@
       pt: Array.isArray(t.pt) ? t.pt : [], be: !!t.be, bo: t.be ? t.bo || 'v' : null,
       c: Array.isArray(t.c) ? t.c : [], pl: t.pl === true ? true : t.pl === false ? false : null,
       im: Array.isArray(t.im) ? t.im : [], nt: t.nt || '', demo: !!t.demo, ua: t.ua || 0,
+      // Potentiel non réalisé (n'entre jamais dans le R réalisé)
+      mfe: numOrNull(t.mfe), rp: numOrNull(t.rp), mo: t.mo || '', pp: t.pp === 'oui' || t.pp === 'non' ? t.pp : '', an: t.an || '',
     };
   }
 
@@ -38,6 +42,7 @@
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.conf || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
+      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = j.motifs;
       data.cfgUa = j.cfgUa || 0;
       data.tomb = j.tomb || {};
       if (migrated) {
@@ -63,6 +68,7 @@
     get trades() { return data.trades; },
     get assets() { return data.assets; },
     get confs() { return data.confs; },
+    get motifs() { return data.motifs; },
     getTrade: (id) => data.trades.find((t) => t.id === id),
     saveTrade(t) {
       t = normTrade(t);
@@ -81,8 +87,8 @@
       data.tomb[id] = now();
       changed();
     },
-    setConfig(assets, confs) {
-      data.assets = assets; data.confs = confs; data.cfgUa = now(); changed();
+    setConfig(assets, confs, motifs) {
+      data.assets = assets; data.confs = confs; if (motifs) data.motifs = motifs; data.cfgUa = now(); changed();
     },
     /* Remplacement complet (restauration) */
     replaceAll(j) {
@@ -95,6 +101,7 @@
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
+      if (Array.isArray(j.motifs) && j.motifs.length) data.motifs = j.motifs;
       data.cfgUa = t0;
       changed();
     },
@@ -105,7 +112,7 @@
       changed();
     },
     exportJSON() {
-      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }) }, null, 1);
+      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, motifs: data.motifs, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }) }, null, 1);
     },
 
     /* ----- pour la synchronisation ----- */
@@ -113,7 +120,7 @@
       const m = {};
       data.trades.forEach((t) => (m['trade:' + t.id] = { kind: 'trade', id: t.id, ua: t.ua || 0, del: false, data: t }));
       Object.keys(data.tomb).forEach((id) => (m['trade:' + id] = { kind: 'trade', id, ua: data.tomb[id], del: true, data: null }));
-      m['config:main'] = { kind: 'config', id: 'main', ua: data.cfgUa || 0, del: false, data: { assets: data.assets, confs: data.confs } };
+      m['config:main'] = { kind: 'config', id: 'main', ua: data.cfgUa || 0, del: false, data: { assets: data.assets, confs: data.confs, motifs: data.motifs } };
       return m;
     },
     applyRemote(items) {
@@ -132,6 +139,7 @@
         } else if (it.kind === 'config' && it.data) {
           if (Array.isArray(it.data.assets)) data.assets = it.data.assets;
           if (Array.isArray(it.data.confs)) data.confs = it.data.confs;
+          if (Array.isArray(it.data.motifs)) data.motifs = it.data.motifs;
           data.cfgUa = it.ua;
         }
       });
