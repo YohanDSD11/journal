@@ -1,6 +1,8 @@
 <!doctype html><meta charset="utf-8"><pre id="o"></pre>
 <script src="../js/calc.js"></script>
 <script src="../js/analytics.js"></script>
+<script src="../js/firms.js"></script>
+<script src="../js/accounts.js"></script>
 <script>
 const c = JT.calc, out = [];
 let fail = 0;
@@ -118,5 +120,48 @@ eq('after 2 losses', an.behavioral(M).sequence.find((x) => x.label.startsWith('A
 const pr = an.propRisk(M);
 eq('max perte suite', pr.maxLoss, 2);
 eq('pertes avant -4% à 1%', pr.risks.find((x) => x.pct === 1).to4, 4);
+// --- Prop Firms (JT.firms & JT.accounts) ---
+const ac = JT.accounts;
+// Exemple 1 : Pro 2.0 100 000 $, objectif +8% (108 000 $), solde 104 500 $
+let acc1 = ac.createAccount({ firmId: 'traderscale', planId: 'pro_2_0', size: 100000, name: 'TS Pro 100k' });
+acc1 = ac.addEntry(acc1, { ts: '2026-12-09T21:10', balance: 104500, tp: 2, sl: 1 }).account;
+let st1 = ac.accountStats(acc1).active;
+eq('TS Pro profit +4500', st1.totalProfit, 4500);
+eq('TS Pro progression 56.25%', st1.progressPct, 56.25);
+eq('TS Pro restant 3500', st1.remainingToTarget, 3500);
+eq('TS Pro cible 108000', st1.targetBalance, 108000);
+eq('TS Pro plancher statique 90000', st1.maxFloor, 90000);
+eq('TS Pro marge DD max 14500', st1.distMax, 14500);
+// Exemple 2 : 25 000 $ Jour 1 25 450 (1 TP, 0 SL) -> Jour 2 25 130 (0 TP, 2 SL)
+let acc2 = ac.createAccount({ firmId: 'traderscale', planId: 'speedy', size: 25000 });
+acc2 = ac.addEntry(acc2, { ts: '2026-12-08T18:00', balance: 25450, tp: 1, sl: 0 }).account;
+acc2 = ac.addEntry(acc2, { ts: '2026-12-09T18:00', balance: 25130, tp: 0, sl: 2 }).account;
+let st2 = ac.accountStats(acc2);
+eq('Jour 2 variation -320', st2.active.lastDelta, -320);
+eq('TP total = 1', st2.totalTp, 1); eq('SL total = 2', st2.totalSl, 2); eq('Ratio TP/SL = 0.5', st2.ratio, 0.5);
+// Speedy trailing 8% de 25000 = 2000 -> pic 25450 => plancher 23450
+eq('Speedy trailing floor 23450', st2.active.maxFloor, 23450);
+// Passage de phase Step 1 -> Step 2 (reset objectif à +5%, garde historique Step 1)
+acc1 = ac.advancePhase(acc1, '2026-12-10');
+eq('Phase index = 1', acc1.phaseIndex, 1);
+eq('Step 2 target +5% (105000)', ac.accountStats(acc1).active.targetBalance, 105000);
+eq('Step 1 TP conservés dans total compte', ac.accountStats(acc1).totalTp, 2);
+// Passage Step 2 -> Funded + payout hors pertes
+acc1 = ac.advancePhase(acc1, '2026-12-12');
+eq('Statut funded', acc1.status, 'funded');
+acc1 = ac.addEntry(acc1, { ts: '2026-12-15T18:00', balance: 104000, tp: 3, sl: 0 }).account;
+acc1 = ac.addEntry(acc1, { ts: '2026-12-20T18:00', balance: 101500, tp: 1, sl: 0, payout: { amount: 3000, date: '2026-12-20' } }).account;
+st1 = ac.accountStats(acc1);
+eq('Funded variation trading après payout (+500)', st1.active.lastDelta, 500);
+eq('Funded profit cumulé (+4500)', st1.active.totalProfit, 4500);
+eq('Funded marge DD utilise solde réel (101500-90000)', st1.active.distMax, 11500);
+eq('Total payouts 3000', st1.totalPayout, 3000);
+// Perte compte archivé
+acc2 = ac.addEntry(acc2, { ts: '2026-12-10T12:00', balance: 23400, loss: { reason: 'max_dd', date: '2026-12-10' } }).account;
+acc2 = ac.markLost(acc2, { date: '2026-12-10' });
+eq('Compte perdu archivé', acc2.status, 'failed');
+const pf = ac.portfolioStats([acc1, acc2]);
+eq('Portfolio payouts inclut tout', pf.totalPayout, 3000);
+eq('Portfolio TP total', pf.totalTp, 7);
 document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
 </script>

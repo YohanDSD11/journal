@@ -4,7 +4,7 @@
   const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -19,6 +19,7 @@
     { id: 'hist', label: 'Historique', tab: 'Trades', script: 'Tous mes trades', icon: ico('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>') },
     { id: 'add', label: 'Ajouter un trade', tab: 'Ajouter', script: 'Nouveau trade', icon: ico('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'), plus: true },
     { id: 'ana', label: 'Analyses', tab: 'Analyses', script: 'Ce qui fonctionne', icon: ico('<path d="M5 20V11M11 20V4M17 20v-6M2 20h20"/>') },
+    { id: 'acc', label: 'Mes comptes', tab: 'Comptes', script: 'Prop Firms', icon: ico('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>') },
     { id: 'cfg', label: 'Configuration', tab: 'Réglages', script: 'Mon espace', icon: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>') },
   ];
   const ANA_TABS = [
@@ -591,7 +592,7 @@
     document.title = v.label + ' · Journal de trading';
     $('#nav').innerHTML = VIEWS.map((x) => '<button class="' + (x.id === ui.view ? 'on' : '') + '" data-go="' + x.id + '">' + x.label + '</button>').join('');
     $('#tabbar').innerHTML = VIEWS.map((x) => '<button class="' + (x.id === ui.view ? 'on ' : '') + (x.plus ? 'plus' : '') + '" data-go="' + x.id + '">' + x.icon + '<span>' + x.tab + '</span></button>').join('');
-    let html = { dash: vDash, hist: vHist, add: vAdd, ana: vAna, cfg: vCfg }[v.id]();
+    let html = { dash: vDash, hist: vHist, add: vAdd, ana: vAna, acc: () => JT.accUI.render(), cfg: vCfg }[v.id]();
     if (ui.flash) { html = '<div class="ok">' + esc(ui.flash) + '</div>' + html; ui.flash = null; }
     $('#view').innerHTML = html;
     if (v.id === 'cfg') $('#backup').value = store.exportJSON();
@@ -698,7 +699,7 @@
             await Promise.all(regs.map((r) => r.unregister()));
             const ks = await caches.keys();
             await Promise.all(ks.filter((k) => k !== 'jt-fonts').map((k) => caches.delete(k)));
-            await Promise.all(['./', 'index.html', 'styles.css?v=' + APP_VERSION, 'config.js', 'js/calc.js?v=' + APP_VERSION, 'js/analytics.js?v=' + APP_VERSION, 'js/store.js?v=' + APP_VERSION, 'js/sync.js?v=' + APP_VERSION, 'js/demo.js?v=' + APP_VERSION, 'js/app.js?v=' + APP_VERSION, 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+            await Promise.all(['./', 'index.html', 'styles.css?v=' + APP_VERSION, 'config.js', 'js/calc.js?v=' + APP_VERSION, 'js/analytics.js?v=' + APP_VERSION, 'js/firms.js?v=' + APP_VERSION, 'js/accounts.js?v=' + APP_VERSION, 'js/store.js?v=' + APP_VERSION, 'js/sync.js?v=' + APP_VERSION, 'js/demo.js?v=' + APP_VERSION, 'js/accounts_ui.js?v=' + APP_VERSION, 'js/app.js?v=' + APP_VERSION, 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
           } catch (e) {}
           location.reload();
         })();
@@ -711,7 +712,12 @@
 
   document.addEventListener('click', (e) => {
     const g = e.target.closest('[data-go]');
-    if (g) { e.preventDefault(); return go(g.dataset.go); }
+    if (g) { e.preventDefault(); if (g.dataset.go === 'acc' && ui.view === 'acc' && JT.accUI) JT.accUI.openList(); return go(g.dataset.go); }
+    const accEl = e.target.closest('[data-acc]');
+    if (accEl) {
+      if (accEl.dataset.confirm && !arm(accEl)) return;
+      return JT.accUI.onAction(accEl, render);
+    }
     const el = e.target.closest('[data-a]');
     if (!el) return;
     if (el.dataset.a === 'open-img' && e.target.closest('[data-a=rm-img]')) return handleAction(e.target.closest('[data-a=rm-img]'));
@@ -725,6 +731,7 @@
   const view = $('#view');
   function onField(e) {
     const t = e.target;
+    if (t.dataset.accd || t.dataset.accu) { JT.accUI.onInput(t, $('#accPreview')); return; }
     if (!ui.draft) return;
     if (t.dataset.f) {
       const f = t.dataset.f;
@@ -738,6 +745,7 @@
   view.addEventListener('input', onField);
   view.addEventListener('change', async (e) => {
     const t = e.target;
+    if (t.dataset.accd || t.dataset.accu || t.dataset.accstatus) { JT.accUI.onChange(t, render); return; }
     if (t.dataset.filter) { ui.filt[t.dataset.filter] = t.value; return render(); }
     if (t.dataset.pdate) { ui.period[t.dataset.pdate] = t.value; return render(); }
     if (t.dataset.simopt) { const k = t.dataset.simopt; ui.simOpt[k] = k === 'asset' ? t.value : +t.value; return render(); }
@@ -759,6 +767,7 @@
   view.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target, k = f.dataset.form, fd = new FormData(f);
+    if (JT.accUI && JT.accUI.onSubmit(f, fd, render)) return;
     if (k === 'motif') {
       const v = String(fd.get('v') || '').trim();
       if (v && !store.motifs.includes(v)) store.setConfig(store.assets.slice(), store.confs.slice(), store.motifs.concat([v]));
@@ -808,7 +817,7 @@
     updatePill();
     const si = $('#syncInfo'); if (si) si.innerHTML = syncInfoHtml();
   });
-  window.addEventListener('jt:remote', () => { if (ui.view !== 'add') render(); });
+  window.addEventListener('jt:remote', () => { if (ui.view !== 'add' && !(ui.view === 'acc' && JT.accUI && JT.accUI.isEditing())) render(); });
 
   applyTheme();
   route();

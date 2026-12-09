@@ -36,7 +36,8 @@
   const saveSettings = () => localStorage.setItem(KEY_SET, JSON.stringify(settings));
 
   /* ---------- Données ---------- */
-  let data = { v: 2, trades: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), motifs: DEF_MOTIFS.slice(), sessions: normSessions(null), tzShift: 0, cfgUa: 0, tomb: {} };
+  let data = { v: 2, trades: [], accounts: [], assets: DEF_ASSETS.slice(), confs: DEF_CONFS.slice(), motifs: DEF_MOTIFS.slice(), sessions: normSessions(null), tzShift: 0, cfgUa: 0, tomb: {}, tombAcc: {} };
+  const normAcc = (a) => (JT.accounts ? JT.accounts.normAccount(a) : a);
 
   function numOrNull(v) { const n = JT.calc.num(v); return n === null ? null : n; }
   function normTrade(t) {
@@ -60,6 +61,7 @@
       let j = JSON.parse(raw);
       if (Array.isArray(j)) j = { trades: j };
       data.trades = (j.trades || []).map(normTrade);
+      data.accounts = Array.isArray(j.accounts) ? j.accounts.map(normAcc) : [];
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.conf || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
@@ -68,6 +70,7 @@
       data.tzShift = isFinite(+j.tzShift) ? +j.tzShift : 0;
       data.cfgUa = j.cfgUa || 0;
       data.tomb = j.tomb || {};
+      data.tombAcc = j.tombAcc || {};
       if (migrated) {
         const t0 = now();
         data.trades.forEach((t) => (t.ua = t0));
@@ -89,6 +92,7 @@
     get settings() { return settings; },
     saveSettings,
     get trades() { return data.trades; },
+    get accounts() { return data.accounts; },
     get assets() { return data.assets; },
     get confs() { return data.confs; },
     get motifs() { return data.motifs; },
@@ -112,6 +116,22 @@
       data.tomb[id] = now();
       changed();
     },
+    getAccount: (id) => data.accounts.find((a) => a.id === id),
+    saveAccount(a) {
+      a = normAcc(a);
+      a.ua = now();
+      const i = data.accounts.findIndex((x) => x.id === a.id);
+      if (i >= 0) data.accounts[i] = a; else data.accounts.push(a);
+      delete data.tombAcc[a.id];
+      changed();
+      return a;
+    },
+    deleteAccount(id) {
+      if (!S.getAccount(id)) return;
+      data.accounts = data.accounts.filter((x) => x.id !== id);
+      data.tombAcc[id] = now();
+      changed();
+    },
     setConfig(assets, confs, motifs, sessions, tzShift) {
       data.assets = assets; data.confs = confs;
       if (motifs) data.motifs = motifs;
@@ -127,6 +147,13 @@
       data.trades.forEach((t) => { if (!ids.has(t.id)) { data.tomb[t.id] = t0; (t.im || []).forEach((im) => S.img.remove(im)); } });
       incoming.forEach((t) => { t.ua = t0; delete data.tomb[t.id]; });
       data.trades = incoming;
+      if (Array.isArray(j.accounts)) {
+        const incAcc = j.accounts.map(normAcc);
+        const accIds = new Set(incAcc.map((a) => a.id));
+        data.accounts.forEach((a) => { if (!accIds.has(a.id)) data.tombAcc[a.id] = t0; });
+        incAcc.forEach((a) => { a.ua = t0; delete data.tombAcc[a.id]; });
+        data.accounts = incAcc;
+      }
       if (Array.isArray(j.assets) && j.assets.length) data.assets = j.assets;
       const cf = j.confs || j.confluences;
       if (Array.isArray(cf) && cf.length) data.confs = cf;
@@ -143,7 +170,7 @@
       changed();
     },
     exportJSON() {
-      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, motifs: data.motifs, sessions: data.sessions, tzShift: data.tzShift, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }) }, null, 1);
+      return JSON.stringify({ app: 'jt', v: 2, assets: data.assets, confs: data.confs, motifs: data.motifs, sessions: data.sessions, tzShift: data.tzShift, trades: data.trades.map((t) => { const c = Object.assign({}, t); delete c.ua; return c; }), accounts: data.accounts.map((a) => { const c = Object.assign({}, a); delete c.ua; return c; }) }, null, 1);
     },
 
     /* ----- pour la synchronisation ----- */
@@ -151,6 +178,8 @@
       const m = {};
       data.trades.forEach((t) => (m['trade:' + t.id] = { kind: 'trade', id: t.id, ua: t.ua || 0, del: false, data: t }));
       Object.keys(data.tomb).forEach((id) => (m['trade:' + id] = { kind: 'trade', id, ua: data.tomb[id], del: true, data: null }));
+      data.accounts.forEach((a) => (m['account:' + a.id] = { kind: 'account', id: a.id, ua: a.ua || 0, del: false, data: a }));
+      Object.keys(data.tombAcc).forEach((id) => (m['account:' + id] = { kind: 'account', id, ua: data.tombAcc[id], del: true, data: null }));
       m['config:main'] = { kind: 'config', id: 'main', ua: data.cfgUa || 0, del: false, data: { assets: data.assets, confs: data.confs, motifs: data.motifs, sessions: data.sessions, tzShift: data.tzShift } };
       return m;
     },
@@ -166,6 +195,16 @@
             const i = data.trades.findIndex((x) => x.id === it.id);
             if (i >= 0) data.trades[i] = t; else data.trades.push(t);
             delete data.tomb[it.id];
+          }
+        } else if (it.kind === 'account') {
+          if (it.del) {
+            data.accounts = data.accounts.filter((a) => a.id !== it.id);
+            data.tombAcc[it.id] = it.ua;
+          } else if (it.data) {
+            const a = normAcc(it.data); a.id = it.id; a.ua = it.ua;
+            const i = data.accounts.findIndex((x) => x.id === it.id);
+            if (i >= 0) data.accounts[i] = a; else data.accounts.push(a);
+            delete data.tombAcc[it.id];
           }
         } else if (it.kind === 'config' && it.data) {
           if (Array.isArray(it.data.assets)) data.assets = it.data.assets;

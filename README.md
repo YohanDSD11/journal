@@ -4,7 +4,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 **Application en ligne :** <https://yohandsd11.github.io/journal/> · installable comme une vraie application (PWA).
 
-> État : **v1.2.0** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
+> État : **v1.3.0** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
 
 ---
 
@@ -17,7 +17,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 ## Fonctionnalités
 
-### Les 5 vues
+### Les 6 vues
 
 | Vue | Contenu |
 |---|---|
@@ -25,6 +25,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 | **Historique** | Cartes de trades filtrables par actif, résultat (gagnants, perdants, à zéro, ouverts, « BE à vérifier », « BE : R max à renseigner ») et confluences (logique **ET**), avec résumé chiffré de la sélection. Distinction claire entre **décision de mise à BE** et **sortie effective à BE**. Captures agrandissables au clic. Modifier, supprimer (confirmation en deux clics). |
 | **Ajouter un trade** | Date, heure, actif, entrée, stop initial, TP, sortie finale, **clôtures partielles multiples**, Break-even (**raison de la mise à BE**, R au moment du BE, issue après BE, commentaire), **R maximum atteint (MFE)** objectif, confluences, captures, notes, case « conforme à mon plan ». Aperçu du calcul en direct. |
 | **Analyses** | 4 onglets (**Synthèse**, **LIT & Marchés**, **BE & Partiels**, **Comportement**) + filtre de période : observations automatiques, progression mensuelle et récente, combinaisons de confluences LIT, sessions/killzones, analyse BE par raison et niveau de R, distribution des retournements MFE, matrice objective des clôtures partielles, détecteur de *tilt*/*overtrading*, séries et calibrage du risque Prop Firm. Les lignes de moins de 5 trades sont grisées. |
+| **Mes comptes** | Gestion multi-comptes **Prop Firms** (catalogue évolutif avec offres officielles **TraderScale** : *Pro 2.0*, *Speedy*, *Pro*, *Flex*, *Instant Funding*), totalement indépendante du journal en R : saisie manuelle du solde réel total, compteurs TP/SL, payouts hors pertes, validation d'objectifs et passage de phases avec remise à zéro, archivage des comptes perdus, courbe SVG et grandes règles par offre/phase. |
 | **Configuration** | Synchronisation cloud, actifs, confluences, **raisons de mise à BE**, **sessions & killzones (+ décalage horaire)**, sauvegarde/restauration JSON (copier-coller ou fichier), thème, données de démonstration, version et mise à jour forcée, tout effacer. |
 
 Actifs par défaut : XAUUSD, NAS100, GER40, DOWJONES, EURUSD, GBPUSD, USDJPY, BTCUSD. Confluences par défaut : Zone d'inducement, IPA, Support, Résistance. Les deux listes sont modifiables.
@@ -164,10 +165,13 @@ journal-trading/
 ├── js/
 │   ├── calc.js             Moteur de calcul (R, statistiques, BE, potentiel)
 │   ├── analytics.js        Analyses avancées (matrice partiels, tilt, LIT, sessions, risque, constats)
+│   ├── firms.js            Catalogue des Prop Firms (TraderScale, extensible à FTMO…)
+│   ├── accounts.js         Moteur comptes Prop Firms (soldes, TP/SL, payouts, phases, drawdowns)
+│   ├── accounts_ui.js      Interface de la rubrique « Mes comptes »
 │   ├── store.js            Données locales, migration, images
 │   ├── sync.js             Authentification et synchronisation Supabase
 │   ├── demo.js             Données de démonstration
-│   └── app.js              Interface et 5 vues
+│   └── app.js              Interface générale et navigation
 ├── docs/                   Audit de faisabilité, conformité prop firm
 └── outils/                 Tests et scripts
 ```
@@ -191,10 +195,12 @@ Détail dans [`docs/audit-evolutions.md`](docs/audit-evolutions.md).
 | # | Évolution | Statut |
 |---|---|---|
 | 1 | R manqués, refonte BE, analyseur objectif de partiels, progression, tilt, LIT, sessions, risque prop firm et constats auto (`v1.2.0`) | ✅ En ligne |
-| 2 | Import de l'historique MT5 par fichier (sans programme dans le terminal) | 💡 À étudier (demande un export d'historique réel) |
-| 3 | Synchronisation automatique MT5 (EA MQL5 → Supabase) | ⛔ **Suspendue** : voir [`docs/conformite-traderscale.md`](docs/conformite-traderscale.md) |
-| 4 | Prix en temps réel via le broker (même EA) | ⛔ **Suspendue** pour la même raison |
-| 5 | Prix en temps réel via un fournisseur externe (affichage seul, sans lien avec le compte) | 💡 Possible, prix différents de ceux du broker |
+| 2 | Rubrique « Mes comptes » Prop Firms : catalogue TraderScale, solde manuel, TP/SL, payouts, phases, règles (`v1.3.0`) | ✅ En ligne |
+| 3 | Ajout d'autres Prop Firms (FTMO…) dans `js/firms.js` | 💡 Architecture prête |
+| 4 | Import de l'historique MT5 par fichier (sans programme dans le terminal) | 💡 À étudier (demande un export d'historique réel) |
+| 5 | Synchronisation automatique MT5 (EA MQL5 → Supabase) | ⛔ **Suspendue** : voir [`docs/conformite-traderscale.md`](docs/conformite-traderscale.md) |
+| 6 | Prix en temps réel via le broker (même EA) | ⛔ **Suspendue** pour la même raison |
+| 7 | Prix en temps réel via un fournisseur externe (affichage seul, sans lien avec le compte) | 💡 Possible, prix différents de ceux du broker |
 
 Autres pistes : multi-comptes, tags d'erreurs/émotions, note A+/B/C, MAE, revue hebdomadaire, export CSV/PDF.
 
