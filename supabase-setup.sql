@@ -13,6 +13,10 @@ create table if not exists public.items (
 
 alter table public.items enable row level security;
 
+-- Droits d'accès à la table (nécessaires sur les projets récents, sinon : "permission denied for table items")
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.items to authenticated;
+
 drop policy if exists "items_own" on public.items;
 create policy "items_own" on public.items
   for all to authenticated
