@@ -32,13 +32,24 @@ Actifs par défaut : XAUUSD, NAS100, GER40, DOWJONES, EURUSD, GBPUSD, USDJPY, BT
 
 > « IPA » est le vocabulaire de l'utilisateur : il n'est ni défini ni réinterprété dans l'application.
 
-### Analyse BE, potentiel objectif & aide à la décision (`v1.2.0`)
+### Clôtures partielles, BE & potentiel objectif (`v1.2.0` – `v1.3.3`)
 
-Distingue clairement le **résultat réellement encaissé**, la **décision de sécurisation à BE** et le **potentiel maximum observé (MFE)**. Les potentiels et simulations ne sont **jamais** ajoutés au R cumulé, au taux de réussite ni au profit factor.
-
-- **BE sans ambiguïté** : sépare la *raison de la mise à BE* (+ R auquel le BE a été posé) de la *sortie effective* (sorti à 0 R pur, partiel + reste à BE, ou poursuivi au TP/autre).
+- **Clôtures partielles multiples sans ambiguïté (`v1.3.2`)** : chaque partiel est pondéré selon son `% de la position initiale` (plafonné à `100 %` cumulés) et la sortie finale sur le seul volume restant. L'aperçu en direct et les cartes d'historique distinguent systématiquement :
+  1. **R théorique du TP initial (`100 %`)** : ce que rapporterait la position entière jusqu'au TP ;
+  2. **R réellement réalisé** : somme pondérée des partiels + sortie finale (utilisée partout dans les KPIs et analyses) ;
+  3. **R potentiel restant** : potentiel restant vers le TP (ou au pic MFE) sur le volume encore ouvert.
+- **Logique BE conditionnelle (`v1.3.3`)** : sépare strictement la **décision de mise à BE** (`t.be`, raison `mo`, R de pose `beR`), le **toucher effectif du BE** (`hitBe`) et l'**issue finale** (`TP`, `BE`, `SL`, partiels `100 %`, autre clôture ou ouvert). La question *« Après le retour au BE, qu'a fait le prix ensuite ? »* est **masquée** quand le TP est atteint sans toucher le BE (ou sur perte/trade ouvert), et adaptée sur clôture hors TP / hors `0 R` exact (sortie manuelle vs BE ajusté).
 - **Analyse objective des clôtures partielles (sans biais rétrospectif)** : aucun champ subjectif (« aurais-je dû prendre un partiel ? »). L'application mesure les pics (MFE) sur *tous* les trades comparables et décompose chaque scénario `(25–75 % × +1 à +4 R)` en **R sécurisé sur retournements vs R cédé sur les gagnants**, avec alertes de taille d'échantillon (`< 15`, `15–29`, `≥ 30`) et détection de concentration sur 1–2 trades.
 - **Aide à la décision automatique** : combinaisons de confluences LIT, sessions/killzones avec décalage horaire, progression mensuelle et sur les 20 derniers trades, détecteur automatique de *tilt*/*overtrading* (rang du jour, après séries de pertes, reprise ≤ 30 min, après gros gain), séries & calibrage du % de risque Prop Firm, et observations chiffrées automatiques.
+
+### Gestion des comptes Prop Firms — « Mes comptes » (`v1.3.0` – `v1.3.1`)
+
+Espace totalement **indépendant** du journal en R (les soldes ne sont jamais déduits automatiquement des trades) :
+
+- **Catalogue évolutif ([`js/firms.js`](js/firms.js))** : intègre les offres **TraderScale** (*Pro 2.0*, *Speedy*, *Pro*, *Flex*, *Instant Funding*), extensible à d'autres Prop Firms (FTMO…).
+- **Actualisation manuelle simple** : saisie du solde total réel, nombre de **TP** et de **SL** depuis la dernière mise à jour, détection automatique des écarts en `$` et cumul du ratio TP/SL.
+- **Payouts séparés de la performance** : distinction entre **Payout brut (`$`)** et **Payout Net (`€`)** réellement perçu en banque (modifiable a posteriori) ; les retraits ne sont jamais comptés comme des pertes de trading.
+- **Cycle de vie & règles** : gestion des phases (*Step 1 → Step 2 → Funded*) avec validation confirmée, historique conservé à chaque passage, calcul des seuils de drawdown (*static*, *trailing*, *EOD*) et archivage des comptes perdus sans suppression.
 
 ### Application installable et synchronisée
 
@@ -100,10 +111,10 @@ flowchart LR
 
 | Où | Quoi |
 |---|---|
-| `localStorage` clé `jt:v2` | Trades, actifs, confluences, raisons de BE, sessions (l'ancienne clé `jt:v1` est migrée). |
+| `localStorage` clé `jt:v2` | Trades, comptes Prop Firms, actifs, confluences, raisons de BE, sessions, tombstones (l'ancienne clé `jt:v1` est migrée). |
 | `localStorage` clé `jt:set` | Réglages de l'appareil : thème, connexion Supabase, session, file de suppressions d'images. |
 | IndexedDB `jt-img` | Captures en JPEG réduit à 1600 px (cache local). |
-| Supabase table `items` | Une ligne par trade (`kind = 'trade'`) + une ligne de configuration (`kind = 'config'`). |
+| Supabase table `items` | Une ligne par trade (`kind = 'trade'`), une ligne par compte Prop Firm (`kind = 'account'`) et une ligne de configuration (`kind = 'config'`). |
 | Supabase Storage `captures` | `captures/<id-utilisateur>/<id-image>.jpg` (dossier privé). |
 
 ### Modèle d'un trade
@@ -114,14 +125,23 @@ flowchart LR
 | `d`, `h` | Date (`AAAA-MM-JJ`) et heure (`HH:MM`) |
 | `s` | Actif |
 | `en`, `st`, `tp`, `ex` | Entrée, stop initial, TP, sortie finale |
-| `pt` | Clôtures partielles `[{ p: % de la position, x: prix }]` |
-| `be`, `bo`, `beR`, `mo`, `an` | BE oui/non ; après le BE (`v` / `tp` / `sl` / `i`) ; R de pose du BE ; raison de mise à BE ; commentaire |
+| `pt` | Clôtures partielles `[{ p: % de la position initiale, x: prix }]` |
+| `be`, `beHit`, `bo`, `beR`, `mo`, `an` | BE posé (`true`/`false`) ; BE touché sur sortie hors TP/0 R (`true`/`false`/`null`) ; après retour au BE (`v`/`tp`/`sl`/`i`/`null`, uniquement si touché) ; R de pose ; raison ; commentaire |
 | `c` | Confluences |
 | `pl` | Conforme au plan (`true`, `false` ou `null`) |
 | `im` | Identifiants des captures |
 | `nt` | Notes |
 | `mfe` | Potentiel objectif : R maximum atteint avant la sortie |
 | `demo`, `ua` | Trade de démonstration ; date de dernière modification (ms) |
+
+### Modèle d'un compte Prop Firm
+
+| Champ | Sens |
+|---|---|
+| `id`, `name`, `firmId`, `planId` | Identifiant, nom personnalisé, Prop Firm (`traderscale`), offre |
+| `size`, `currency`, `addons`, `customRules` | Taille initiale, devise (`USD`), options (ex. Profit Share 90 %), surcharges éventuelles |
+| `status`, `phaseIndex`, `phases` | Statut (`challenge`, `funded`, `failed`), phase courante et historique des phases (`entries` avec solde, TP, SL, payouts `$` / net `€`, événements) |
+| `notes`, `ua` | Notes et horodatage de dernière modification (ms) pour la synchronisation |
 
 ### Synchronisation
 
@@ -182,11 +202,21 @@ journal-trading/
 
 ### Tests
 
-`outils/test-calc.html` vérifie le moteur de calcul : sens, R, partiels, BE (R raté / R sauvé), statistiques, drawdown, potentiel, simulateur. Ouvrir le fichier dans un navigateur (via le serveur local) : la dernière ligne indique `TOUS LES TESTS PASSENT`.
+`outils/test-calc.html` vérifie automatiquement l'ensemble des moteurs de calcul (`js/calc.js`, `js/analytics.js`, `js/firms.js`, `js/accounts.js`) : sens, calcul en R, partiels pondérés et multi-partiels (distinction des 3 R), BE conditionnel (`R raté` / `R sauvé`, séparation pose/toucher/issue), statistiques globales, drawdown, potentiel MFE, simulateur/matrice sans biais, sessions avec décalage, *tilt*/séries, et suivi Prop Firms (soldes, drawdowns, TP/SL, payouts brut/net `€`, phases). Ouvrir le fichier dans un navigateur : la dernière ligne indique `TOUS LES TESTS PASSENT`.
 
-Les parcours de l'interface (navigation, ajout, filtres, analyses, configuration, mobile) ont été vérifiés dans un navigateur ; l'envoi de captures et la synchronisation PC ↔ téléphone ont été validés en usage réel.
+Les parcours complets de l'interface (bureau & mobile `390×844`, ajout/édition de trades, filtres, analyses, « Mes comptes », captures et synchronisation PC ↔ téléphone) ont été testés dans un navigateur sans erreur.
 
 ---
+
+## Historique des versions
+
+| Version | Nouveautés principales |
+|---|---|
+| **`v1.3.3`** | Logique BE conditionnelle (distinction pose à BE / toucher du BE / issue finale ; question post-BE masquée si TP atteint ou adaptée sur autre clôture). |
+| **`v1.3.2`** | Correction et clarification des clôtures partielles multiples (R pondéré réel vs R théorique TP initial `100 %` vs R potentiel restant). |
+| **`v1.3.0` – `v1.3.1`** | Rubrique « Mes comptes » Prop Firms (offres TraderScale, solde manuel, TP/SL, phases, payouts bruts `$` et **Payout Net `€`**). |
+| **`v1.1.0` – `v1.2.0`** | R manqués/MFE, matrice objective de partiels, progression, détecteur de tilt, combinaisons LIT, sessions & calibrage risque. |
+| **`v1.0`** | Socle initial PWA : 5 vues en R, captures, thèmes taupe/clair, synchronisation Supabase (*Release* `v1.0`). |
 
 ## Feuille de route
 
@@ -195,19 +225,20 @@ Détail dans [`docs/audit-evolutions.md`](docs/audit-evolutions.md).
 | # | Évolution | Statut |
 |---|---|---|
 | 1 | R manqués, refonte BE, analyseur objectif de partiels, progression, tilt, LIT, sessions, risque prop firm et constats auto (`v1.2.0`) | ✅ En ligne |
-| 2 | Rubrique « Mes comptes » Prop Firms : catalogue TraderScale, solde manuel, TP/SL, payouts brut/net €, phases, règles (`v1.3.1`) | ✅ En ligne |
-| 3 | Ajout d'autres Prop Firms (FTMO…) dans `js/firms.js` | 💡 Architecture prête |
-| 4 | Import de l'historique MT5 par fichier (sans programme dans le terminal) | 💡 À étudier (demande un export d'historique réel) |
-| 5 | Synchronisation automatique MT5 (EA MQL5 → Supabase) | ⛔ **Suspendue** : voir [`docs/conformite-traderscale.md`](docs/conformite-traderscale.md) |
-| 6 | Prix en temps réel via le broker (même EA) | ⛔ **Suspendue** pour la même raison |
-| 7 | Prix en temps réel via un fournisseur externe (affichage seul, sans lien avec le compte) | 💡 Possible, prix différents de ceux du broker |
+| 2 | Rubrique « Mes comptes » Prop Firms : catalogue TraderScale, solde manuel, TP/SL, payouts brut/net `€`, phases, règles (`v1.3.0`–`v1.3.1`) | ✅ En ligne |
+| 3 | Clôtures partielles multi-niveaux pondérées & logique BE conditionnelle (`v1.3.2`–`v1.3.3`) | ✅ En ligne |
+| 4 | Ajout d'autres Prop Firms (FTMO…) dans `js/firms.js` | 💡 Architecture prête |
+| 5 | Import de l'historique MT5 par fichier (sans programme dans le terminal) | 💡 À étudier (demande un export d'historique réel) |
+| 6 | Synchronisation automatique MT5 (EA MQL5 → Supabase) | ⛔ **Suspendue** : voir [`docs/conformite-traderscale.md`](docs/conformite-traderscale.md) |
+| 7 | Prix en temps réel via le broker (même EA) | ⛔ **Suspendue** pour la même raison |
+| 8 | Prix en temps réel via un fournisseur externe (affichage seul, sans lien avec le compte) | 💡 Possible, prix différents de ceux du broker |
 
-Autres pistes : multi-comptes, tags d'erreurs/émotions, note A+/B/C, MAE, revue hebdomadaire, export CSV/PDF.
+Autres pistes : association des trades R à un compte donné, tags d'erreurs/émotions, note A+/B/C, MAE, revue hebdomadaire, export CSV/PDF.
 
 ## Limites connues
 
-- Les données d'un compte sont dans Supabase ; la sauvegarde texte **n'inclut pas les images**.
-- Pas de renommage des confluences ni des actifs, pas de pagination (tout l'historique est rendu), pas de saisie directe en R, pas de multi-comptes.
-- « Le plus récent gagne » : deux modifications simultanées du **même** trade sur deux appareils hors ligne ne sont pas fusionnées.
+- Les données d'un compte sont dans Supabase ; la sauvegarde texte JSON **n'inclut pas les images** (elle inclut désormais les trades, la configuration et les comptes Prop Firms).
+- Pas de renommage des confluences ni des actifs, pas de pagination (tout l'historique est rendu), pas de saisie directe en R, et les trades du journal R restent globaux (la rubrique « Mes comptes » suit les soldes Prop Firms indépendamment).
+- « Le plus récent gagne » : deux modifications simultanées du **même** trade ou **même** compte sur deux appareils hors ligne ne sont pas fusionnées.
 - Un projet Supabase gratuit se met en pause après environ une semaine sans activité (réveil en un clic, sans perte).
 - Aucune licence n'est définie pour l'instant : projet personnel.
