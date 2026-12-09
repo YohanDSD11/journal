@@ -4,6 +4,7 @@
   const { calc, store, sync } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
+  const APP_VERSION = '1.1.0';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -425,7 +426,8 @@
       '<button class="btn danger sm" data-a="restore" data-confirm="1">Restaurer (remplace tout)</button></div></div>' +
       '<div class="card"><h3>Apparence et démo</h3><div class="btns"><button class="btn ghost sm" data-a="theme">Thème : ' + (store.settings.theme === 'clair' ? 'clair' : 'taupe') + ' (changer)</button>' +
       (JT.demo.has() ? '<button class="btn ghost sm" data-a="demo-rm">Retirer les trades de démonstration</button>' : '<button class="btn ghost sm" data-a="demo-add">Charger des trades de démonstration</button>') + '</div></div>' +
-      '<div class="card"><h3>Installer l\'application</h3><p><b>iPhone / iPad (Safari)</b> : bouton Partager → « Sur l\'écran d\'accueil ».</p><p><b>Android (Chrome)</b> : menu ⋮ → « Installer l\'application ».</p><p><b>Ordinateur (Chrome / Edge)</b> : icône « Installer » dans la barre d\'adresse.</p></div>' +
+      '<div class="card"><h3>Installer l\'application</h3><p><b>iPhone / iPad (Safari)</b> : bouton Partager → « Sur l\'écran d\'accueil ».</p><p><b>Android (Chrome)</b> : menu ⋮ → « Installer l\'application ».</p><p><b>Ordinateur (Chrome / Edge)</b> : icône « Installer » dans la barre d\'adresse.</p>' +
+      '<p class="hint">Version de l\'application : <b>' + APP_VERSION + '</b></p><div class="btns"><button class="btn ghost sm" data-a="force-update">Forcer la mise à jour</button></div><p class="hint">Vide le cache de l\'application et recharge la dernière version. Tes trades ne sont pas touchés.</p></div>' +
       '<div class="card"><h3>Zone dangereuse</h3><p class="hint">Efface tous les trades (et les captures). Si la synchronisation est active, ils seront aussi effacés du cloud et des autres appareils. Les actifs et confluences sont conservés.</p><button class="btn danger" data-a="wipe" data-confirm="1">Tout effacer</button></div>';
   }
 
@@ -546,6 +548,21 @@
       case 'demo-rm': JT.demo.remove(); return render();
       case 'theme': store.settings.theme = store.settings.theme === 'clair' ? 'taupe' : 'clair'; store.saveSettings(); applyTheme(); return render();
       case 'logout': sync.signOut(); ui.authMsg = null; return render();
+      case 'force-update': {
+        el.textContent = 'Mise à jour…';
+        (async () => {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map((r) => r.unregister()));
+            const ks = await caches.keys();
+            await Promise.all(ks.filter((k) => k !== 'jt-fonts').map((k) => caches.delete(k)));
+            // Rafraîchit aussi le cache HTTP du navigateur
+            await Promise.all(['./', 'index.html', 'styles.css', 'config.js', 'js/calc.js', 'js/store.js', 'js/sync.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
+          } catch (e) {}
+          location.reload();
+        })();
+        return;
+      }
       case 'sync-now': sync.run(); return;
       case 'forget-conn': sync.setConnection('', ''); return render();
     }
