@@ -193,3 +193,7 @@ details summary { cursor: pointer; font-family: var(--f-title); letter-spacing: 
   input, select, textarea { font-size: 16px; } /* Ã©vite le zoom iOS */
 }
 @media (max-width: 420px) { .g2 { grid-template-columns: 1fr; } }
+
+/* Potentiel non réalisé */
+.note.pot { border-left: 3px dashed var(--card-b); padding-left: 10px; color: var(--muted); }
+.note.pot b { color: var(--fg); }
