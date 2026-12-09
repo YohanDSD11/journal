@@ -4,7 +4,15 @@
   const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.3.3';
+  const APP_VERSION = '1.3.4';
+  const THEMES = [
+    { id: 'taupe', short: 'Taupe', name: 'Taupe & Crème', desc: 'Style d\'origine · chaleureux & éditorial', meta: '#f1eeeb', sw: ['#74655c', '#f1eeeb', '#cdeccf'] },
+    { id: 'apple', short: 'Apple', name: 'Apple iOS', desc: 'Verre clair, bleu iOS & contraste net', meta: '#ffffff', sw: ['#f2f2f7', '#ffffff', '#007aff'] },
+    { id: 'obsidian', short: 'Obsidian', name: 'Obsidian Pro', desc: 'Sombre terminal · or, menthe & zéro fatigue', meta: '#080a0f', sw: ['#0b0e14', '#151a24', '#e5b869'] },
+    { id: 'nordic', short: 'Nordic', name: 'Fintech Émeraude', desc: 'En-tête sapin & cartes blanches structurées', meta: '#11221d', sw: ['#f3f6f4', '#11221d', '#0f766e'] },
+    { id: 'clair', short: 'Clair', name: 'Crème Clair', desc: 'Variante claire du style d\'origine', meta: '#e8e3de', sw: ['#f1eeeb', '#faf8f6', '#74655c'] },
+  ];
+  const themeObj = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -653,7 +661,16 @@
       '<label class="f">Restaurer : colle le texte JSON ou choisis un fichier</label><textarea class="code" id="restore" placeholder="{ … }"></textarea>' +
       '<div class="btns" style="margin-top:10px"><label class="btn ghost sm" style="display:inline-flex;align-items:center;cursor:pointer">Choisir un fichier<input type="file" id="restoreFile" accept=".json,application/json,text/plain" style="display:none"></label>' +
       '<button class="btn danger sm" data-a="restore" data-confirm="1">Restaurer (remplace tout)</button></div></div>' +
-      '<div class="card"><h3>Apparence et démo</h3><div class="btns"><button class="btn ghost sm" data-a="theme">Thème : ' + (store.settings.theme === 'clair' ? 'clair' : 'taupe') + ' (changer)</button>' +
+      '<div class="card"><h3>Style de l\'application & démo</h3>' +
+      '<div class="sub">Choisis ton ambiance visuelle à tout moment (propre à cet appareil). Ton style Taupe & Crème d\'origine reste intact.</div>' +
+      '<div class="theme-grid">' + THEMES.map((t) => {
+        const cur = themeObj(store.settings.theme).id === t.id;
+        return '<button type="button" class="theme-opt' + (cur ? ' on' : '') + '" data-a="set-theme" data-theme="' + t.id + '">' +
+          '<div class="sw">' + t.sw.map((c) => '<span style="background:' + c + '"></span>').join('') + '</div>' +
+          '<div class="tn">' + esc(t.name) + (cur ? ' ✓' : '') + '</div>' +
+          '<div class="td">' + esc(t.desc) + '</div></button>';
+      }).join('') + '</div>' +
+      '<div class="btns">' +
       (JT.demo.has() ? '<button class="btn ghost sm" data-a="demo-rm">Retirer les trades de démonstration</button>' : '<button class="btn ghost sm" data-a="demo-add">Charger des trades de démonstration</button>') + '</div></div>' +
       '<div class="card"><h3>Installer l\'application</h3><p><b>iPhone / iPad (Safari)</b> : bouton Partager → « Sur l\'écran d\'accueil ».</p><p><b>Android (Chrome)</b> : menu ⋮ → « Installer l\'application ».</p><p><b>Ordinateur (Chrome / Edge)</b> : icône « Installer » dans la barre d\'adresse.</p>' +
       '<p class="hint">Version de l\'application : <b>' + APP_VERSION + '</b></p><div class="btns"><button class="btn ghost sm" data-a="force-update">Forcer la mise à jour</button></div><p class="hint">Vide le cache de l\'application et recharge la dernière version. Tes trades ne sont pas touchés.</p></div>' +
@@ -662,9 +679,12 @@
 
   /* ---------- Rendu général ---------- */
   function applyTheme() {
-    document.documentElement.dataset.theme = store.settings.theme === 'clair' ? 'clair' : 'taupe';
+    const t = themeObj(store.settings.theme);
+    document.documentElement.dataset.theme = t.id;
     const m = document.querySelector('meta[name=theme-color]');
-    if (m) m.content = store.settings.theme === 'clair' ? '#e8e3de' : '#f1eeeb';
+    if (m) m.content = t.meta;
+    const tb = $('#themeBtn');
+    if (tb) { tb.textContent = 'Style : ' + t.short; tb.title = 'Changer de style (' + t.name + ')'; }
   }
   function updatePill() {
     const s = sync.state;
@@ -779,7 +799,16 @@
       case 'wipe': store.wipe(); ui.cfgMsg = { ok: true, t: 'Tous les trades ont été effacés.' }; return render();
       case 'demo-add': JT.demo.add(); return go('dash');
       case 'demo-rm': JT.demo.remove(); return render();
-      case 'theme': store.settings.theme = store.settings.theme === 'clair' ? 'taupe' : 'clair'; store.saveSettings(); applyTheme(); return render();
+      case 'theme': {
+        const cur = themeObj(store.settings.theme).id;
+        const idx = THEMES.findIndex((t) => t.id === cur);
+        store.settings.theme = THEMES[(idx + 1) % THEMES.length].id;
+        store.saveSettings(); applyTheme(); return render();
+      }
+      case 'set-theme': {
+        store.settings.theme = themeObj(el.dataset.theme).id;
+        store.saveSettings(); applyTheme(); return render();
+      }
       case 'logout': sync.signOut(); ui.authMsg = null; return render();
       case 'force-update': {
         el.textContent = 'Mise à jour…';

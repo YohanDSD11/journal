@@ -111,27 +111,50 @@
       const act = s.active;
       const ph = acc.phases[acc.phaseIndex];
       const stCls = acc.status === 'funded' || acc.status === 'passed' ? 'gain' : acc.status === 'failed' ? 'loss' : '';
-      let prog = '';
+      const activeAcc = acc.status === 'challenge' || acc.status === 'funded';
+      const maxAllowance = act.maxDdPct > 0 ? act.startBalance * (act.maxDdPct / 100) : 0;
+      const ddLeftPct = maxAllowance > 0 ? Math.max(0, Math.min(100, (act.distMax / maxAllowance) * 100)) : null;
+      const ddBarCls = ddLeftPct !== null ? (ddLeftPct < 25 ? ' loss' : ddLeftPct < 50 ? ' warn' : '') : '';
+      const goalHit = activeAcc && act.hasTarget && act.remainingToTarget <= 0.01;
+      const ddAlert = activeAcc && ddLeftPct !== null && ddLeftPct < 30;
+      const deltaSub = act.lastDelta !== null
+        ? 'Dern. maj : <span class="' + clsUsd(act.lastDelta) + '">' + fmtUsd(act.lastDelta, true) + '</span>'
+        : 'Départ : ' + fmtUsd(act.startBalance);
+      const profSub = fmtPct1(act.profitPct, true) + (act.hasTarget ? ' / +' + fmt(act.targetPct, 0) + ' %' : '');
+      const paySub = s.payoutNetCount > 0
+        ? 'Payout : ' + fmtEur(s.totalPayoutNet) + ' net'
+        : s.totalPayout > 0
+          ? 'Payout : ' + fmtUsd(s.totalPayout)
+          : 'Ratio : ' + fmtRatio(s.periodTp, s.periodSl);
+
+      let bars = '';
       if (act.hasTarget) {
         const pct = Math.max(0, Math.min(100, act.progressPct || 0));
-        prog = '<div class="prog-meta"><span>Objectif +' + fmt(act.targetPct, 0) + ' % (' + fmtUsd(act.targetBalance) + ')</span><b>' + fmt(act.progressPct, 2) + ' % · reste ' + fmtUsd(act.remainingToTarget) + '</b></div>' +
+        bars += '<div class="prog-meta"><span>Objectif +' + fmt(act.targetPct, 0) + ' % (' + fmtUsd(act.targetBalance) + ')</span><b>' + fmt(act.progressPct, 2) + ' % · reste ' + fmtUsd(act.remainingToTarget) + '</b></div>' +
           '<div class="prog"><div class="prog-fill" style="width:' + pct.toFixed(1) + '%"></div></div>';
-      } else if (act.maxDdPct > 0) {
-        const maxAllowance = act.startBalance * (act.maxDdPct / 100);
-        const pctLeft = Math.max(0, Math.min(100, (act.distMax / maxAllowance) * 100));
-        prog = '<div class="prog-meta"><span>Marge DD max (' + fmt(act.maxDdPct, 0) + ' % ' + (act.ddType === 'trailing' ? 'trailing' : 'statique') + ')</span><b>' + fmtUsd(act.distMax) + '</b></div>' +
-          '<div class="prog"><div class="prog-fill" style="width:' + pctLeft.toFixed(1) + '%"></div></div>';
       }
+      if (act.maxDdPct > 0) {
+        bars += '<div class="prog-meta"><span>Sécurité DD max (' + fmt(act.maxDdPct, 0) + ' % ' + (act.ddType === 'trailing' ? 'trailing' : 'statique') + ' · plancher ' + fmtUsd(act.maxFloor) + ')</span>' +
+          '<b class="' + (ddLeftPct < 25 ? 'loss' : '') + '">' + fmtUsd(act.distMax) + ' (' + fmt(ddLeftPct, 0) + ' %)</b></div>' +
+          '<div class="prog"><div class="prog-fill' + ddBarCls + '" style="width:' + ddLeftPct.toFixed(1) + '%"></div></div>';
+      }
+      const dailyHint = act.dailyDdPct > 0
+        ? '<div class="hint" style="margin-top:8px">DD journalier max : ' + fmt(act.dailyDdPct, 1) + ' % (' + fmtUsd(act.dailyAllowance) + ') · ' + act.entries.length + ' actualisation' + (act.entries.length > 1 ? 's' : '') + '</div>'
+        : '<div class="hint" style="margin-top:8px">' + act.entries.length + ' actualisation' + (act.entries.length > 1 ? 's' : '') + ' sur cette phase</div>';
+
       return '<div class="trade">' +
         '<div class="trade-h"><div><div class="t1">' + esc(acc.name) + '</div>' +
         '<div class="t2">' + esc(acc.firmName) + ' · ' + esc(acc.planName) + ' · ' + fmtUsd(acc.size) + '</div></div>' +
-        '<div class="chips" style="gap:6px"><span class="tag">' + esc(ph.label) + '</span><span class="tag ' + stCls + '">' + esc(A.statusLabel(acc.status)) + '</span></div></div>' +
-        '<div class="nums">' +
-        '<div>Solde actuel<b>' + fmtUsd(act.currentBalance) + '</b></div>' +
-        '<div>Profit / Perte<b class="' + clsUsd(act.totalProfit) + '">' + fmtUsd(act.totalProfit, true) + ' (' + fmtPct1(act.profitPct, true) + ')</b></div>' +
-        '<div>TP / SL<b>' + s.periodTp + ' / ' + s.periodSl + ' <span class="muted" style="font-weight:400">(' + fmtRatio(s.periodTp, s.periodSl) + ')</span></b></div>' +
-        '<div>Payouts<b>' + (s.payoutNetCount > 0 ? fmtEur(s.totalPayoutNet) + ' net <span class="muted" style="font-weight:400">(' + fmtUsd(s.totalPayout) + ')</span>' : fmtUsd(s.totalPayout) + ' <span class="muted" style="font-weight:400">(' + s.payoutCount + ')</span>') + '</b></div></div>' +
-        prog +
+        '<div class="chips" style="gap:6px">' +
+        (goalHit ? '<span class="tag gain">Objectif atteint</span>' : '') +
+        (ddAlert ? '<span class="tag ' + (ddLeftPct < 15 ? 'loss' : 'warn') + '">DD proche</span>' : '') +
+        '<span class="tag">' + esc(ph.label) + '</span><span class="tag ' + stCls + '">' + esc(A.statusLabel(acc.status)) + '</span></div></div>' +
+        '<div class="acc-stats">' +
+        '<div class="acc-box"><div class="k">Solde actuel</div><div class="v">' + fmtUsd(act.currentBalance) + '</div><div class="s">' + deltaSub + '</div></div>' +
+        '<div class="acc-box"><div class="k">Profit / Perte</div><div class="v ' + clsUsd(act.totalProfit) + '">' + fmtUsd(act.totalProfit, true) + '</div><div class="s">' + profSub + '</div></div>' +
+        '<div class="acc-box"><div class="k">Marge DD max</div><div class="v ' + (ddLeftPct !== null && ddLeftPct < 25 ? 'loss' : '') + '">' + (act.maxDdPct > 0 ? fmtUsd(act.distMax) : 'Sans plafond') + '</div><div class="s">' + (act.maxDdPct > 0 ? 'Plancher ' + fmtUsd(act.maxFloor) : '—') + '</div></div>' +
+        '<div class="acc-box"><div class="k">TP / SL</div><div class="v">' + s.periodTp + ' / ' + s.periodSl + '</div><div class="s">' + paySub + '</div></div></div>' +
+        '<div class="acc-bars">' + bars + dailyHint + '</div>' +
         '<div class="btns" style="margin-top:14px">' +
         (acc.status !== 'failed' && acc.status !== 'passed' ? '<button class="btn sm" data-acc="open-upd" data-id="' + esc(acc.id) + '">Actualiser</button>' : '') +
         '<button class="btn ghost sm" data-acc="open" data-id="' + esc(acc.id) + '">Fiche & règles</button></div></div>';
