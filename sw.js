@@ -1,9 +1,15 @@
-/* Service worker : l'app fonctionne hors ligne (les mises à jour s'appliquent au rechargement suivant) */
-const CACHE = 'jt-shell-v1';
+/* Service worker : l'app fonctionne hors ligne.
+   Fichiers de l'app : on redemande toujours au réseau (revalidation), le cache ne sert qu'en l'absence de réseau. */
+const CACHE = 'jt-shell-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'js/calc.js', 'js/store.js', 'js/sync.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' = ignore le cache HTTP du navigateur (sinon on pourrait mémoriser une ancienne version)
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(SHELL.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => (r.ok ? c.put(u, r) : null)).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== 'jt-fonts').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -18,9 +24,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (u.origin !== location.origin) return; // Supabase : jamais mis en cache
-  // Fichiers de l'app : réseau d'abord (toujours à jour), cache si hors ligne
+  // Réseau d'abord, avec revalidation (ETag) : la nouvelle version arrive dès qu'elle est publiée
   e.respondWith(
-    fetch(req).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return r; })
+    fetch(new Request(req, { cache: 'no-cache' }))
+      .then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return r; })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined)))
   );
 });
