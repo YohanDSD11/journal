@@ -26,7 +26,7 @@
     cal: { y: today.getFullYear(), m: today.getMonth() },
     filt: { s: '', res: '', c: [] },
     sort: { conf: { k: 'total', d: -1 }, asset: { k: 'total', d: -1 } },
-    draft: null, newImgs: [], errors: [], flash: null, cfgMsg: null, authMsg: null,
+    draft: null, newImgs: [], errors: [], flash: null, cfgMsg: null, authMsg: null, sim: 0.5,
   };
 
   /* ---------- Outils ---------- */
@@ -124,6 +124,7 @@
       if (f.res === 'zero') return a.res === 'zero';
       if (f.res === 'open') return a.valid && !a.closed;
       if (f.res === 'be') return t.be && (t.bo || 'v') === 'v';
+      if (f.res === 'mfe') return a.closed && t.be && a.mfe === null;
       return true;
     });
   }
@@ -139,12 +140,23 @@
       else if (bo === 'tp' && a.closed) extra = ' · <span class="loss">TP manquant : calcul impossible</span>';
       be = '<div class="note"><b>BE</b> — après le BE : ' + BO[bo] + extra + '</div>';
     }
+    let pot = '';
+    if (a.valid && a.mfe !== null) {
+      pot = '<div class="note pot"><b>Potentiel</b> (non réalisé, pas une perte) — pic <b>' + fmtR(a.mfe) + '</b>' +
+        (a.closed ? ' · réalisé ' + fmtR(a.rReal) + ' · <b>manqué ' + fmtR(a.missedPeak, false) + '</b>' : '') +
+        (a.rp !== null ? ' · encaissable estimé ' + fmtR(a.rp) : '') + '</div>';
+    }
+    if (t.be && (t.mo || t.pp || t.an)) {
+      pot += '<div class="note">' + (t.mo ? '<b>Motif du BE</b> : ' + esc(t.mo) : '') +
+        (t.pp === 'oui' ? ' · un partiel aurait été préférable' : t.pp === 'non' ? ' · pas de partiel nécessaire' : '') +
+        (t.an ? '<br>' + esc(t.an) : '') + '</div>';
+    }
     return '<div class="trade"><div class="trade-h"><div><div class="t1">' + esc(t.s || '?') + ' <span class="tag">' + (a.valid ? (a.dir > 0 ? 'LONG' : 'SHORT') : '?') + '</span>' + (t.demo ? ' <span class="tag">démo</span>' : '') + '</div>' +
       '<div class="t2">' + fmtDate(t.d) + (t.h ? ' · ' + esc(t.h) : '') + '</div></div>' + resBadge(a) + '</div>' +
       '<div class="nums"><div>Entrée<b>' + fmtPrice(t.en) + '</b></div><div>Stop initial<b>' + fmtPrice(t.st) + '</b></div>' +
       '<div>TP<b>' + fmtPrice(t.tp) + (a.rTp !== null && a.rTp !== undefined ? ' <span class="muted" style="font-weight:400">(' + fmtR(a.rTp) + ')</span>' : '') + '</b></div>' +
       '<div>Sortie finale<b>' + fmtPrice(t.ex) + (a.valid && num(t.ex) !== null ? ' <span class="muted" style="font-weight:400">(' + fmtR(calc.rOf(t, t.ex)) + ')</span>' : '') + '</b></div></div>' +
-      (pt ? '<div class="note"><b>Partiels</b> — ' + pt + '</div>' : '') + be +
+      (pt ? '<div class="note"><b>Partiels</b> — ' + pt + '</div>' : '') + be + pot +
       '<div class="chips" style="margin-top:10px">' + (t.c || []).map((c) => '<span class="chip static">' + esc(c) + '</span>').join('') +
       (t.pl === true ? '<span class="chip static">✓ conforme au plan</span>' : t.pl === false ? '<span class="chip static">✗ hors plan</span>' : '') + '</div>' +
       (t.nt ? '<div class="note">' + esc(t.nt) + '</div>' : '') +
@@ -161,7 +173,7 @@
     const confs = Array.from(new Set(store.confs.concat(store.trades.flatMap((t) => t.c || []))));
     const opt = (v, l, cur) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(l) + '</option>';
     return '<div class="card"><div class="filters"><div><label class="f">Actif</label><select data-filter="s">' + opt('', 'Tous les actifs', f.s) + assets.map((a) => opt(a, a, f.s)).join('') + '</select></div>' +
-      '<div><label class="f">Résultat</label><select data-filter="res">' + opt('', 'Tous', f.res) + opt('win', 'Gagnants', f.res) + opt('loss', 'Perdants', f.res) + opt('zero', 'À zéro', f.res) + opt('open', 'Ouverts', f.res) + opt('be', 'BE à vérifier', f.res) + '</select></div></div>' +
+      '<div><label class="f">Résultat</label><select data-filter="res">' + opt('', 'Tous', f.res) + opt('win', 'Gagnants', f.res) + opt('loss', 'Perdants', f.res) + opt('zero', 'À zéro', f.res) + opt('open', 'Ouverts', f.res) + opt('be', 'BE à vérifier', f.res) + opt('mfe', 'BE : R max à renseigner', f.res) + '</select></div></div>' +
       '<label class="f">Confluences (toutes doivent être présentes)</label><div class="chips">' + confs.map((c) => '<button class="chip' + (f.c.includes(c) ? ' on' : '') + '" data-a="filt-conf" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
       (f.s || f.res || f.c.length ? '<div style="margin-top:12px"><button class="btn ghost sm" data-a="filt-reset">Réinitialiser les filtres</button></div>' : '') + '</div>' +
       '<div class="summary"><span><b>' + list.length + '</b> trade' + (list.length > 1 ? 's' : '') + '</span><span>R total <b class="' + cls(s.total) + '">' + fmtR(s.total) + '</b></span><span>Réussite <b>' + fmtPct(s.wr) + '</b></span><span>R moyen <b class="' + cls(s.avg) + '">' + fmtR(s.avg) + '</b></span><span>Ouverts <b>' + s.open + '</b></span></div>' +
@@ -173,11 +185,11 @@
     const d = new Date();
     if (t) {
       const s = (v) => (v === null || v === undefined ? '' : String(v));
-      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, bo: t.bo || 'v', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', _orig: t };
+      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, bo: t.bo || 'v', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', mfe: s(t.mfe), rp: s(t.rp), mo: t.mo || '', pp: t.pp || '', an: t.an || '', _orig: t };
     }
-    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, bo: 'v', c: [], pl: '', im: [], nt: '' };
+    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, bo: 'v', c: [], pl: '', im: [], nt: '', mfe: '', rp: '', mo: '', pp: '', an: '' };
   }
-  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, bo: d.bo, pt: d.pt });
+  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, bo: d.bo, pt: d.pt, mfe: d.mfe, rp: d.rp });
 
   function previewHtml() {
     const d = ui.draft, a = analyze(draftTrade(d));
@@ -187,6 +199,7 @@
     if (a.closed) h += ' · R réalisé : <b class="' + cls(a.rReal) + '">' + fmtR(a.rReal) + '</b> (' + (a.res === 'win' ? 'gagnant' : a.res === 'loss' ? 'perdant' : 'à zéro') + ')';
     else h += ' · <b>Trade ouvert</b>' + (Math.abs(a.rNow) > EPS ? ' (R encaissé : ' + fmtR(a.rNow) + ')' : '');
     if (a.be && a.be.counted) h += '<br>' + (a.be.bo === 'tp' ? 'R raté par le BE : <b class="loss">' + fmtR(a.be.missed, false) + '</b>' : 'R sauvé par le BE : <b class="gain">' + fmtR(a.be.saved) + '</b>');
+    if (a.closed && a.missedPeak !== null) h += '<br>Potentiel non réalisé (au pic) : <b>' + fmtR(a.missedPeak, false) + '</b> <span class="hint">— ce n\'est pas une perte</span>';
     return h;
   }
 
@@ -195,6 +208,7 @@
     const d = ui.draft;
     const assets = store.assets.includes(d.s) || !d.s ? store.assets : store.assets.concat([d.s]);
     const confs = Array.from(new Set(store.confs.concat(d.c)));
+    const motifs = Array.from(new Set(store.motifs.concat(d.mo ? [d.mo] : [])));
     const inp = (f, label, ph) => '<div class="field"><label class="f">' + label + '</label><input type="text" inputmode="decimal" autocomplete="off" data-f="' + f + '" value="' + esc(d[f]) + '" placeholder="' + (ph || '') + '"></div>';
     return '<div class="card"><h3>' + (d.id ? 'Modifier le trade' : 'Nouveau trade') + '</h3>' +
       (ui.errors.length ? '<div class="err">' + ui.errors.map(esc).join('<br>') + '</div>' : '') +
@@ -212,6 +226,11 @@
       '<label class="chip' + (d.be ? ' on' : '') + '" style="cursor:pointer"><input type="checkbox" data-f="be" ' + (d.be ? 'checked' : '') + ' style="display:none">Stop passé à BE sur ce trade</label>' +
       (d.be ? '<div class="field" style="margin-top:12px"><label class="f">Après le BE, qu\'aurait fait le prix ?</label><select data-f="bo">' + Object.keys(BO).map((k) => '<option value="' + k + '"' + (d.bo === k ? ' selected' : '') + '>' + BO[k] + '</option>').join('') + '</select>' +
         '<div class="hint">« TP serait passé » exige un TP. « SL initial aurait été touché » mesure le R sauvé. Les cas « À vérifier » et « Indéterminé » sont exclus du bilan.</div></div>' : '') +
+      '<h3 class="h3" style="margin-top:22px">Potentiel non réalisé</h3><div class="hint" style="margin-bottom:10px">Facultatif. Sert aux statistiques de gestion (partiels, BE). Jamais compté dans ton R réel.</div>' +
+      '<div class="row r2">' + inp('mfe', 'R maximum atteint avant la sortie', 'ex. 3') + (d.be ? inp('rp', 'R que j\'aurais pu encaisser', 'ex. 2') : '') + '</div>' +
+      (d.be ? '<div class="row r2"><div class="field"><label class="f">Motif de la sortie en BE</label><select data-f="mo"><option value="">Non renseigné</option>' + motifs.map((m) => '<option' + (d.mo === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
+        '<div class="field"><label class="f">Un partiel aurait-il été préférable ?</label><select data-f="pp"><option value=""' + (d.pp === '' ? ' selected' : '') + '>Non renseigné</option><option value="oui"' + (d.pp === 'oui' ? ' selected' : '') + '>Oui</option><option value="non"' + (d.pp === 'non' ? ' selected' : '') + '>Non</option></select></div></div>' +
+        '<div class="field"><label class="f">Commentaire / analyse du BE</label><textarea data-f="an" placeholder="Pourquoi ce BE ? Qu\'aurais-tu pu faire ?">' + esc(d.an) + '</textarea></div>' : '') +
       '<h3 class="h3" style="margin-top:22px">Confluences</h3><div class="chips">' + (confs.length ? confs.map((c) => '<button type="button" class="chip' + (d.c.includes(c) ? ' on' : '') + '" data-a="toggle-conf" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') : '<span class="hint">Ajoute des confluences dans Configuration.</span>') + '</div>' +
       '<div class="row r2" style="margin-top:22px"><div class="field"><label class="f">Conforme à mon plan ?</label><select data-f="pl"><option value=""' + (d.pl === '' ? ' selected' : '') + '>Non renseigné</option><option value="oui"' + (d.pl === 'oui' ? ' selected' : '') + '>Oui, conforme</option><option value="non"' + (d.pl === 'non' ? ' selected' : '') + '>Non, hors plan</option></select></div></div>' +
       '<h3 class="h3">Captures d\'écran</h3><label class="btn ghost sm" style="display:inline-flex;align-items:center;cursor:pointer">+ Ajouter des captures<input type="file" id="fileIn" accept="image/*" multiple style="display:none"></label>' +
@@ -242,6 +261,13 @@
     });
     if (sum > 100 + 1e-9) e.push('Les partiels dépassent 100 % de la position.');
     if (d.be && d.bo === 'tp' && tp === null) e.push('Le TP est obligatoire quand « TP serait passé » est choisi.');
+    const mfe = num(d.mfe), rp = num(d.rp);
+    if (d.mfe.trim() !== '' && mfe === null) e.push('R maximum atteint invalide.');
+    if (mfe !== null && mfe < 0) e.push('Le R maximum atteint ne peut pas être négatif (0 = le prix n\'est jamais allé en ta faveur).');
+    if (d.be && d.rp.trim() !== '' && rp === null) e.push('R encaissable invalide.');
+    const an = analyze(draftTrade(d));
+    if (mfe !== null && mfe >= 0 && an.valid && an.closed && mfe < an.rReal - EPS) e.push('Le R maximum atteint (' + fmt(mfe) + ') ne peut pas être inférieur au R réalisé (' + fmt(an.rReal) + ').');
+    if (d.be && rp !== null && mfe !== null && rp > mfe + 1e-9) e.push('Le R encaissable ne peut pas dépasser le R maximum atteint.');
     return e;
   }
 
@@ -254,6 +280,7 @@
       pt: d.pt.filter((q) => num(q.p) !== null && num(q.x) !== null).map((q) => ({ p: num(q.p), x: num(q.x) })),
       be: d.be, bo: d.be ? d.bo : null, c: d.c.slice(), pl: d.pl === 'oui' ? true : d.pl === 'non' ? false : null,
       im: d.im.slice(), nt: d.nt.trim(), demo: d._orig ? !!d._orig.demo : false,
+      mfe: num(d.mfe), rp: d.be ? num(d.rp) : null, mo: d.be ? d.mo : '', pp: d.be ? d.pp : '', an: d.be ? d.an.trim() : '',
     };
     if (d._orig) (d._orig.im || []).filter((id) => !t.im.includes(id)).forEach((id) => store.img.remove(id));
     store.saveTrade(t);
@@ -286,6 +313,44 @@
       (rows.length ? rows.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + fmtPct(r.wr) + '</td><td class="' + cls(r.total) + '">' + (r.n ? fmtR(r.total) : '—') + '</td><td class="' + cls(r.avg) + '">' + fmtR(r.avg) + '</td><td>' + (r.pf === null ? '—' : r.pf === Infinity ? '∞' : fmt(r.pf)) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted" style="text-align:center">Pas encore de données.</td></tr>') + '</tbody></table></div>';
   }
 
+  /* Potentiel non réalisé : jamais mélangé au R réel */
+  function potentialCard(all) {
+    const p = calc.potential(all);
+    const closedN = all.filter((t) => analyze(t).closed).length;
+    const beMissing = all.filter((t) => { const a = analyze(t); return a.closed && t.be && a.mfe === null; }).length;
+    let h = '<div class="card"><h3>Potentiel non réalisé</h3><div class="sub">⚠ Ce n\'est pas de l\'argent perdu : c\'est ce que le marché a offert en plus de ce que tu as encaissé. Ces chiffres ne sont jamais ajoutés à ton R réel.</div>';
+    if (!p.n) return h + '<div class="empty muted" style="padding:14px">Renseigne le « R maximum atteint » dans tes trades (surtout tes BE) pour alimenter cette section.</div>' +
+      (beMissing ? '<button class="btn ghost sm" data-a="check-mfe">Voir les ' + beMissing + ' BE à compléter</button>' : '') + '</div>';
+    const pk = (k, v, s) => '<div class="kpi" style="border-style:dashed"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
+    h += '<div class="grid g3">' +
+      pk('Trades avec R max', p.n + ' / ' + closedN, 'R max moyen : ' + fmt(p.avgMfe) + ' R') +
+      pk('Potentiel au pic', fmtR(p.missed, false), 'somme de (R max − gain encaissé)') +
+      pk('Dont trades BE', fmtR(p.missedBE, false), p.nBE + ' trade' + (p.nBE > 1 ? 's' : '') + ' BE') + '</div>';
+    if (p.nEst) h += '<p class="hint" style="margin-top:10px">Estimation personnelle « R que j\'aurais pu encaisser » : ' + fmtR(p.est, false) + ' sur ' + p.nEst + ' trade' + (p.nEst > 1 ? 's' : '') + '.</p>';
+    if (beMissing) h += '<p class="hint">' + beMissing + ' trade' + (beMissing > 1 ? 's' : '') + ' BE sans R max renseigné. <button class="btn ghost sm" data-a="check-mfe">Les voir</button></p>';
+
+    const th = calc.thresholds(all);
+    h += '<h3 class="h3" style="margin-top:20px">Jusqu\'où le prix est-il allé ?</h3><div class="sub">Sur les trades dont le R max est renseigné.</div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Seuil atteint</th><th>Trades</th><th>% des trades</th><th>Finis à 0 R ou moins</th><th>Dont BE</th></tr></thead><tbody>' +
+      th.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>≥ +' + String(r.k).replace('.', ',') + ' R</td><td>' + r.n + '</td><td>' + fmtPct(r.pct) + '</td><td>' + r.back + '</td><td>' + r.backBE + '</td></tr>').join('') +
+      '</tbody></table></div>';
+
+    const f = ui.sim, sim = calc.simulate(all, f);
+    const real = sim.rows[0].s.total;
+    let best = null;
+    sim.rows.slice(1).forEach((r) => { if (r.s.total > real + EPS && (!best || r.s.total > best.s.total)) best = r; });
+    const opt = (v) => '<option value="' + v + '"' + (Math.abs(f - v) < 1e-9 ? ' selected' : '') + '>' + Math.round(v * 100) + ' %</option>';
+    h += '<h3 class="h3" style="margin-top:20px">Simulateur de clôture partielle</h3>' +
+      '<div class="sub">« Et si j\'avais clôturé une part de la position dès que le prix atteignait +k R ? » Le reste de la position est supposé finir comme le trade réel.</div>' +
+      '<div class="field" style="max-width:260px"><label class="f">Part clôturée</label><select data-sim="1">' + [0.25, 0.33, 0.5, 0.66, 0.75].map(opt).join('') + '</select></div>' +
+      '<div class="tbl-wrap"><table><thead><tr><th>Stratégie</th><th>Trades</th><th>R total</th><th>R moyen</th><th>Réussite</th><th>PF</th><th>Drawdown</th><th>Écart / réel</th></tr></thead><tbody>' +
+      sim.rows.map((r, i) => '<tr class="' + (sim.n < 5 ? 'low' : '') + '"><td>' + r.label + (r === best ? ' <span class="tag">meilleur</span>' : '') + '</td><td>' + r.s.n + '</td><td class="' + cls(r.s.total) + '">' + fmtR(r.s.total) + '</td><td>' + fmtR(r.s.avg) + '</td><td>' + fmtPct(r.s.wr) + '</td><td>' + (r.s.pf === null ? '—' : r.s.pf === Infinity ? '∞' : fmt(r.s.pf)) + '</td><td>' + (r.s.n ? '−' + fmt(r.s.dd) + ' R' : '—') + '</td><td class="' + (i ? cls(r.s.total - real) : '') + '">' + (i ? fmtR(r.s.total - real) : '—') + '</td></tr>').join('') +
+      '</tbody></table></div>' +
+      '<div class="bilan hint">' + sim.n + ' trade' + (sim.n > 1 ? 's' : '') + ' simulé' + (sim.n > 1 ? 's' : '') + (sim.excluded ? ' (' + sim.excluded + ' exclu' + (sim.excluded > 1 ? 's' : '') + ' : ils ont déjà un vrai partiel)' : '') + '.' +
+      (sim.n < 30 ? ' <b>Échantillon trop faible pour conclure</b> : vise au moins 30 trades avant de changer ta gestion.' : ' Plusieurs scénarios sont comparés : méfie-toi du « meilleur », il peut être dû au hasard.') + '</div></div>';
+    return h;
+  }
+
   function vAna() {
     const all = store.trades.filter((t) => analyze(t).valid);
     if (!all.length) return emptyState();
@@ -311,6 +376,7 @@
       '<div class="bilan">' + (be.tp + be.sl === 0 ? 'Pas encore assez de BE analysés pour établir un bilan.' : net > EPS ? 'Tes BE t\'ont fait gagner <b class="gain">' + fmtR(net) + '</b> au total.' : net < -EPS ? 'Tes BE t\'ont fait perdre <b class="loss">' + fmtR(-net, false) + '</b> au total.' : 'Tes BE s\'équilibrent.') +
       '<br><span class="hint">Exclus du calcul : ' + be.verif + ' à vérifier, ' + be.indet + ' indéterminé' + (be.indet > 1 ? 's' : '') + (be.incomplete ? ', ' + be.incomplete + ' sans TP' : '') + '.</span>' +
       (be.verif ? ' <button class="btn ghost sm" data-a="check-be">Voir les BE à vérifier</button>' : '') + '</div></div>' +
+      potentialCard(all) +
       pair('Avec BE / sans BE', (t) => t.be, (t) => !t.be, 'Avec BE', 'Sans BE') +
       pair('Avec partiel / sans partiel', hasPt, (t) => !hasPt(t), 'Avec partiel', 'Sans partiel') +
       pair('Conforme / hors plan', (t) => t.pl === true, (t) => t.pl === false, 'Conforme au plan', 'Hors plan');
@@ -350,6 +416,8 @@
       '<form data-form="asset" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvel actif (ex. US30)" autocapitalize="characters"><button class="btn sm">Ajouter</button></form></div>' +
       '<div class="card"><h3>Confluences</h3><div class="chips" style="margin-bottom:14px">' + (store.confs.map((a) => chip('conf', a)).join('') || '<span class="hint">Aucune confluence</span>') + '</div>' +
       '<form data-form="conf" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouvelle confluence"><button class="btn sm">Ajouter</button></form></div></div>' +
+      '<div class="card"><h3>Motifs de sortie en BE</h3><div class="sub">Liste proposée dans la fiche d\'un trade avec BE. Modifie-la comme tu veux.</div><div class="chips" style="margin-bottom:14px">' + (store.motifs.map((a) => chip('motif', a)).join('') || '<span class="hint">Aucun motif</span>') + '</div>' +
+      '<form data-form="motif" class="btns" style="flex-wrap:nowrap"><input type="text" name="v" placeholder="Nouveau motif"><button class="btn sm">Ajouter</button></form></div>' +
       '<div class="card"><h3>Sauvegarde et restauration</h3><p class="hint">Copie ou télécharge le texte JSON pour garder une sauvegarde. Les captures ne sont pas incluses dans ce texte (elles sont sauvegardées par la synchronisation cloud).</p>' +
       '<textarea class="code" id="backup" readonly></textarea><div class="btns" style="margin:10px 0 18px"><button class="btn ghost sm" data-a="copy-json">Copier</button><button class="btn ghost sm" data-a="dl-json">Télécharger le fichier</button></div>' +
       '<label class="f">Restaurer : colle le texte JSON ou choisis un fichier</label><textarea class="code" id="restore" placeholder="{ … }"></textarea>' +
@@ -434,6 +502,8 @@
       case 'filt-conf': { const c = el.dataset.c, i = ui.filt.c.indexOf(c); if (i >= 0) ui.filt.c.splice(i, 1); else ui.filt.c.push(c); return render(); }
       case 'filt-reset': ui.filt = { s: '', res: '', c: [] }; return render();
       case 'check-be': ui.filt = { s: '', res: 'be', c: [] }; return go('hist');
+      case 'check-mfe': ui.filt = { s: '', res: 'mfe', c: [] }; return go('hist');
+      case 'rm-motif': store.setConfig(store.assets.slice(), store.confs.slice(), store.motifs.filter((x) => x !== el.dataset.v)); return render();
       case 'open-img': return openImage(id);
       case 'edit': ui.draft = newDraft(store.getTrade(id)); ui.newImgs = []; ui.errors = []; return go('add');
       case 'del': store.deleteTrade(id); return render();
@@ -511,6 +581,7 @@
   view.addEventListener('change', async (e) => {
     const t = e.target;
     if (t.dataset.filter) { ui.filt[t.dataset.filter] = t.value; return render(); }
+    if (t.dataset.sim) { ui.sim = +t.value; return render(); }
     if (t.dataset.f === 'be' || t.dataset.f === 'bo' || t.dataset.f === 's' || t.dataset.f === 'pl') onField(e);
     if (t.id === 'fileIn') {
       const files = Array.from(t.files);
@@ -529,6 +600,11 @@
   view.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target, k = f.dataset.form, fd = new FormData(f);
+    if (k === 'motif') {
+      const v = String(fd.get('v') || '').trim();
+      if (v && !store.motifs.includes(v)) store.setConfig(store.assets.slice(), store.confs.slice(), store.motifs.concat([v]));
+      return render();
+    }
     if (k === 'asset' || k === 'conf') {
       let v = String(fd.get('v') || '').trim();
       if (!v) return;
