@@ -4,7 +4,7 @@ Journal de trading personnel, **100 % en français**, où tout est exprimé en *
 
 **Application en ligne :** <https://yohandsd11.github.io/journal/> · installable comme une vraie application (PWA).
 
-> État : **v1.3.2** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
+> État : **v1.3.3** en ligne (point de retour stable `v1.0` conservé dans les *Releases* GitHub). Les évolutions futures sont décrites dans la [feuille de route](#feuille-de-route).
 
 ---
 
@@ -63,7 +63,7 @@ Distingue clairement le **résultat réellement encaissé**, la **décision de s
 | Drawdown maximal | Plus grande baisse de la courbe de R cumulé depuis son plus haut. |
 | Respect du plan | Trades « conformes » ÷ trades dont la conformité est renseignée. |
 
-**Analyse BE** (trade avec BE) — le champ « après le BE » prend 4 valeurs : *à vérifier*, *TP serait passé*, *SL initial aurait été touché*, *indéterminé*.
+**Analyse BE** (trade avec `SL déplacé à BE`) — sépare clairement la **mise à BE**, le **toucher effectif du BE** et l'**issue finale** (`TP`, `BE`, `SL` ou autre clôture). La question complémentaire (*à vérifier*, *TP serait passé*, *SL initial aurait été touché*, *indéterminé*) ne s'applique qu'aux trades effectivement revenus toucher leur BE (et reste masquée si le TP est atteint sans toucher le BE ou si le trade est clôturé autrement).
 
 - *TP serait passé* : `R raté = (partiels + reste × R du TP) − R réalisé` (le TP est alors obligatoire).
 - *SL aurait été touché* : `R sauvé = R réalisé − (partiels − reste)`.

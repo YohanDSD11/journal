@@ -86,20 +86,23 @@
     });
     return Object.keys(groups).map((label) => {
       const items = groups[label];
-      let closedBe = 0, sl = 0, tp = 0, verif = 0, indet = 0, saved = 0, missed = 0;
+      let closedBe = 0, hitTp = 0, sl = 0, tp = 0, verif = 0, indet = 0, saved = 0, missed = 0;
       const mfes = [], bers = [];
       items.forEach(({ a }) => {
+        if (a.be.exitKind === 'tp') hitTp++;
         if (a.be.closedAtBe) closedBe++;
-        if (a.be.bo === 'sl') { sl++; saved += a.be.saved; }
-        else if (a.be.bo === 'tp') { tp++; if (a.be.counted) missed += a.be.missed; }
-        else if (a.be.bo === 'v') verif++;
-        else if (a.be.bo === 'i') indet++;
+        if (a.be.boRelevant) {
+          if (a.be.bo === 'sl') { sl++; saved += a.be.saved; }
+          else if (a.be.bo === 'tp') { tp++; if (a.be.counted) missed += a.be.missed; }
+          else if (a.be.bo === 'v') verif++;
+          else if (a.be.bo === 'i') indet++;
+        }
         if (a.mfe !== null) mfes.push(a.mfe);
         if (a.beR !== null) bers.push(a.beR);
       });
       const det = sl + tp;
       return {
-        label, n: items.length, closedBe, sl, tp, verif, indet,
+        label, n: items.length, hitTp, closedBe, sl, tp, verif, indet,
         pctUseful: det ? sl / det : null,
         saved, missed, bilan: saved - missed,
         avgMfe: mfes.length ? mfes.reduce((s, v) => s + v, 0) / mfes.length : null,
@@ -122,13 +125,17 @@
     });
     return defs.map((b) => {
       const sub = items.filter((x) => x.a.beR >= b.min - 1e-9 && x.a.beR < b.max - 1e-9);
-      let sl = 0, tp = 0, saved = 0, missed = 0;
+      let closedBe = 0, hitTp = 0, sl = 0, tp = 0, saved = 0, missed = 0;
       sub.forEach(({ a }) => {
-        if (a.be.bo === 'sl') { sl++; saved += a.be.saved; }
-        else if (a.be.bo === 'tp') { tp++; if (a.be.counted) missed += a.be.missed; }
+        if (a.be.exitKind === 'tp') hitTp++;
+        if (a.be.closedAtBe) closedBe++;
+        if (a.be.boRelevant) {
+          if (a.be.bo === 'sl') { sl++; saved += a.be.saved; }
+          else if (a.be.bo === 'tp') { tp++; if (a.be.counted) missed += a.be.missed; }
+        }
       });
       const det = sl + tp;
-      return { label: b.label, n: sub.length, sl, tp, pctUseful: det ? sl / det : null, saved, missed, bilan: saved - missed };
+      return { label: b.label, n: sub.length, hitTp, closedBe, sl, tp, pctUseful: det ? sl / det : null, saved, missed, bilan: saved - missed };
     }).filter((r) => r.n > 0);
   }
 

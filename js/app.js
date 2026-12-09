@@ -4,7 +4,7 @@
   const { calc, store, sync, ana } = JT;
   const { num, fmt, fmtR, fmtPct, fmtPrice, analyze, EPS } = calc;
 
-  const APP_VERSION = '1.3.2';
+  const APP_VERSION = '1.3.3';
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cls = (n) => (n === null || n === undefined || !isFinite(n) ? '' : n > EPS ? 'gain' : n < -EPS ? 'loss' : '');
@@ -148,7 +148,7 @@
       if (f.res === 'loss') return a.res === 'loss';
       if (f.res === 'zero') return a.res === 'zero';
       if (f.res === 'open') return a.valid && !a.closed;
-      if (f.res === 'be') return t.be && (t.bo || 'v') === 'v';
+      if (f.res === 'be') return !!(a.valid && a.closed && a.be && a.be.boRelevant && a.be.bo === 'v');
       if (f.res === 'mfe') return a.closed && t.be && a.mfe === null;
       return true;
     });
@@ -177,12 +177,26 @@
     }
     let be = '';
     if (t.be && a.be) {
-      const bo = t.bo || 'v';
-      const issue = a.be.outcome === 'be_pure' ? 'sorti à 0 R' : a.be.outcome === 'be_partial' ? 'reste sorti à 0 R' : a.be.outcome === 'continued' ? 'poursuivi après BE' : 'ouvert';
-      let extra = '';
-      if (a.be.counted) extra = bo === 'tp' ? ' · <span class="loss">R raté ' + fmtR(a.be.missed, false) + '</span>' : ' · <span class="gain">R sauvé ' + fmtR(a.be.saved) + '</span>';
-      else if (bo === 'tp' && a.closed) extra = ' · <span class="loss">TP manquant : calcul impossible</span>';
-      be = '<div class="note"><b>SL mis à BE</b>' + (a.beR !== null ? ' à <b>' + fmtR(a.beR) + '</b>' : '') + ' (' + issue + ') — après le BE : ' + BO[bo] + extra + '</div>';
+      const b = a.be;
+      const head = '<b>SL mis à BE</b>' + (a.beR !== null ? ' à <b>' + fmtR(a.beR) + '</b>' : '');
+      if (b.exitKind === 'open') {
+        be = '<div class="note">' + head + ' · trade ouvert (BE non encore évalué)</div>';
+      } else if (b.exitKind === 'tp') {
+        be = '<div class="note">' + head + ' · <b>TP atteint</b> (BE non touché)</div>';
+      } else if (b.exitKind === 'sl') {
+        be = '<div class="note">' + head + ' · clôturé en perte / SL (BE non touché)</div>';
+      } else if (b.exitKind === 'partial_full') {
+        be = '<div class="note">' + head + ' · 100 % clôturés en partiels avant TP (BE non touché)</div>';
+      } else if (!b.hitBe) {
+        be = '<div class="note">' + head + ' · autre clôture (' + fmtR(a.rReal) + ', BE non touché)</div>';
+      } else {
+        const bo = b.bo || 'v';
+        const issue = b.outcome === 'be_partial' ? 'reste sorti à BE' : b.exitKind === 'other' ? 'BE ajusté touché (' + fmtR(a.rReal) + ')' : 'sorti à 0 R';
+        let extra = '';
+        if (b.counted) extra = bo === 'tp' ? ' · <span class="loss">R raté ' + fmtR(b.missed, false) + '</span>' : ' · <span class="gain">R sauvé ' + fmtR(b.saved) + '</span>';
+        else if (bo === 'tp') extra = ' · <span class="loss">TP manquant : calcul impossible</span>';
+        be = '<div class="note">' + head + ' (' + issue + ') — après retour au BE : ' + BO[bo] + extra + '</div>';
+      }
       if (t.mo || t.an) {
         be += '<div class="note">' + (t.mo ? '<b>Raison de la mise à BE</b> : ' + esc(t.mo) : '') + (t.an ? (t.mo ? ' · ' : '') + esc(t.an) : '') + '</div>';
       }
@@ -227,11 +241,48 @@
     const d = new Date();
     if (t) {
       const s = (v) => (v === null || v === undefined ? '' : String(v));
-      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, bo: t.bo || 'v', beR: s(t.beR), mo: t.mo || '', an: t.an || '', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', mfe: s(t.mfe), _orig: t };
+      return { id: t.id, d: t.d, h: t.h, s: t.s, en: s(t.en), st: s(t.st), tp: s(t.tp), ex: s(t.ex), pt: (t.pt || []).map((q) => ({ p: s(q.p), x: s(q.x) })), be: !!t.be, beHit: t.beHit === true ? 'oui' : t.beHit === false ? 'non' : '', bo: t.bo || 'v', beR: s(t.beR), mo: t.mo || '', an: t.an || '', c: (t.c || []).slice(), pl: t.pl === true ? 'oui' : t.pl === false ? 'non' : '', im: (t.im || []).slice(), nt: t.nt || '', mfe: s(t.mfe), _orig: t };
     }
-    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, bo: 'v', beR: '', mo: '', an: '', c: [], pl: '', im: [], nt: '', mfe: '' };
+    return { id: null, d: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), h: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), s: store.assets[0] || '', en: '', st: '', tp: '', ex: '', pt: [], be: false, beHit: '', bo: 'v', beR: '', mo: '', an: '', c: [], pl: '', im: [], nt: '', mfe: '' };
   }
-  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, bo: d.bo, beR: d.beR, pt: d.pt, mfe: d.mfe });
+  const draftTrade = (d) => ({ en: d.en, st: d.st, tp: d.tp, ex: d.ex, be: d.be, beHit: d.beHit === 'oui' ? true : d.beHit === 'non' ? false : null, bo: d.bo, beR: d.beR, pt: d.pt, mfe: d.mfe });
+
+  function bePostHtml() {
+    const d = ui.draft;
+    if (!d || !d.be) return '';
+    const a = analyze(draftTrade(d));
+    if (!a.valid) return '<div class="hint" style="margin-bottom:10px">Renseigne l\'entrée et le stop pour adapter la suite selon l\'issue du trade.</div>';
+    const b = a.be;
+    if (!b || b.exitKind === 'open') {
+      return '<div class="hint" style="margin-bottom:10px"><b>Trade encore ouvert</b> : la question sur la suite après BE apparaîtra si le trade clôture au BE (et sera masquée s\'il atteint le TP).</div>';
+    }
+    if (b.exitKind === 'tp') {
+      return '<div class="note" style="margin-bottom:10px"><b>TP atteint</b> — le prix n\'est pas revenu toucher le BE : aucune vérification post-BE requise.</div>';
+    }
+    if (b.exitKind === 'sl') {
+      return '<div class="note" style="margin-bottom:10px"><b>Clôturé en perte / SL (' + fmtR(a.rReal) + ')</b> — le BE n\'a pas protégé cette sortie : la question post-BE est sans objet.</div>';
+    }
+    if (b.exitKind === 'partial_full') {
+      return '<div class="note" style="margin-bottom:10px"><b>100 % clôturés en partiels (avant TP)</b> — aucune part restante exposée au BE.</div>';
+    }
+    let h = '';
+    if (b.exitKind === 'be') {
+      h += '<div class="note" style="margin-bottom:10px"><b>Clôturé au BE</b> — le prix est bien revenu toucher le SL déplacé à BE (' + (b.outcome === 'be_partial' ? 'reste après partiels à 0,00 R' : 'sortie à 0,00 R') + ').</div>';
+    } else if (b.exitKind === 'other') {
+      h += '<div class="field"><label class="f">Sortie à ' + fmtR(a.rExitPrice) + ' (hors TP et hors 0,00 R exact) — le SL déplacé à BE a-t-il été touché ?</label>' +
+        '<select data-f="beHit"><option value="non"' + (d.beHit !== 'oui' ? ' selected' : '') + '>Non — sortie manuelle / autre clôture (BE non touché)</option>' +
+        '<option value="oui"' + (d.beHit === 'oui' ? ' selected' : '') + '>Oui — le prix a touché un BE ajusté (spread / BE+)</option></select></div>';
+      if (!b.hitBe) {
+        h += '<div class="hint" style="margin-bottom:10px">Le BE n\'ayant pas été touché sur cette sortie, aucune question post-BE n\'est demandée (renseigne le MFE ci-dessous si besoin).</div>';
+      }
+    }
+    if (b.boRelevant) {
+      h += '<div class="field"><label class="f">Après le retour au BE, qu\'a fait le prix ensuite ?</label><select data-f="bo">' +
+        Object.keys(BO).map((k) => '<option value="' + k + '"' + (d.bo === k ? ' selected' : '') + '>' + BO[k] + '</option>').join('') +
+        '</select><div class="hint">« TP serait passé » exige un TP et mesure le R potentiel raté. « SL initial aurait été touché » mesure le R sauvé. « À vérifier » et « Indéterminé » sont exclus du bilan.</div></div>';
+    }
+    return h;
+  }
 
   function previewHtml() {
     const d = ui.draft, a = analyze(draftTrade(d));
@@ -282,8 +333,7 @@
       '<label class="chip' + (d.be ? ' on' : '') + '" style="cursor:pointer"><input type="checkbox" data-f="be" ' + (d.be ? 'checked' : '') + ' style="display:none">SL déplacé à BE sur ce trade</label>' +
       (d.be ? '<div class="row r2" style="margin-top:12px"><div class="field"><label class="f">Raison de la mise à BE</label><select data-f="mo"><option value="">Non renseignée</option>' + motifs.map((m) => '<option' + (d.mo === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
         inp('beR', 'À quel R as-tu mis à BE ? (facultatif)', 'ex. 1,5') + '</div>' +
-        '<div class="field"><label class="f">Après le BE, qu\'aurait fait le prix ?</label><select data-f="bo">' + Object.keys(BO).map((k) => '<option value="' + k + '"' + (d.bo === k ? ' selected' : '') + '>' + BO[k] + '</option>').join('') + '</select>' +
-        '<div class="hint">« TP serait passé » exige un TP. « SL initial aurait été touché » mesure le R sauvé. Les cas « À vérifier » et « Indéterminé » sont exclus du bilan.</div></div>' +
+        '<div id="bePost">' + bePostHtml() + '</div>' +
         '<div class="field"><label class="f">Commentaire sur la mise à BE (facultatif)</label><textarea data-f="an" placeholder="Contexte de la sécurisation…">' + esc(d.an) + '</textarea></div>' : '') +
       '<h3 class="h3" style="margin-top:22px">Potentiel maximum observé</h3><div class="hint" style="margin-bottom:10px">Mesure objective sur le graphique : sert à l\'analyse des retournements et des partiels. Jamais compté dans ton R réel.</div>' +
       '<div class="row r2">' + inp('mfe', 'R maximum atteint avant la sortie (MFE)', 'ex. 3') + '</div>' +
@@ -315,14 +365,14 @@
       else sum += p;
     });
     if (sum > 100 + 1e-9) e.push('Les partiels dépassent 100 % de la position.');
-    if (d.be && d.bo === 'tp' && tp === null) e.push('Le TP est obligatoire quand « TP serait passé » est choisi.');
+    const an = analyze(draftTrade(d));
+    if (an.be && an.be.boRelevant && d.bo === 'tp' && tp === null) e.push('Le TP est obligatoire quand « TP serait passé » est choisi.');
     const mfe = num(d.mfe), beR = num(d.beR);
     if (d.mfe.trim() !== '' && mfe === null) e.push('R maximum atteint invalide.');
     if (mfe !== null && mfe < 0) e.push('Le R maximum atteint ne peut pas être négatif (0 = le prix n\'est jamais allé en ta faveur).');
     if (d.be && d.beR.trim() !== '' && beR === null) e.push('R au moment de la mise à BE invalide.');
     if (d.be && beR !== null && beR < 0) e.push('Le R au moment de la mise à BE ne peut pas être négatif.');
     if (d.be && beR !== null && mfe !== null && mfe >= 0 && beR > mfe + EPS) e.push('Le R au moment de la mise à BE (' + fmt(beR) + ') ne peut pas dépasser le R maximum atteint (' + fmt(mfe) + ').');
-    const an = analyze(draftTrade(d));
     if (mfe !== null && mfe >= 0 && an.valid && an.closed && mfe < an.rReal - EPS) e.push('Le R maximum atteint (' + fmt(mfe) + ') ne peut pas être inférieur au R réalisé (' + fmt(an.rReal) + ').');
     return e;
   }
@@ -331,10 +381,14 @@
     ui.errors = validateDraft();
     if (ui.errors.length) { render(); window.scrollTo(0, 0); return; }
     const d = ui.draft;
+    const an = analyze(draftTrade(d));
     const t = {
       id: d.id || store.uid(), d: d.d, h: d.h, s: d.s, en: num(d.en), st: num(d.st), tp: num(d.tp), ex: num(d.ex),
       pt: d.pt.filter((q) => num(q.p) !== null && num(q.x) !== null).map((q) => ({ p: num(q.p), x: num(q.x) })),
-      be: d.be, bo: d.be ? d.bo : null, beR: d.be ? num(d.beR) : null, mo: d.be ? d.mo : '', an: d.be ? d.an.trim() : '',
+      be: d.be,
+      beHit: d.be && an.be && an.be.exitKind === 'other' ? (d.beHit === 'oui') : null,
+      bo: d.be && an.be && an.be.boRelevant ? (d.bo || 'v') : null,
+      beR: d.be ? num(d.beR) : null, mo: d.be ? d.mo : '', an: d.be ? d.an.trim() : '',
       c: d.c.slice(), pl: d.pl === 'oui' ? true : d.pl === 'non' ? false : null,
       im: d.im.slice(), nt: d.nt.trim(), demo: d._orig ? !!d._orig.demo : false,
       mfe: num(d.mfe),
@@ -429,24 +483,27 @@
     const byR = ana.beByR(scoped);
 
     let h = '<div class="card"><h3>Bilan de mes BE</h3>' +
-      '<div class="sub">SL déplacé à BE : ' + be.n + ' trade' + (be.n > 1 ? 's' : '') + ' (' + be.pureBe + ' sorti' + (be.pureBe > 1 ? 's' : '') + ' à 0 R pur, ' + be.partBe + ' partiel + reste à BE, ' + be.contBe + ' poursuivi' + (be.contBe > 1 ? 's' : '') + ' sans toucher le BE).</div>' +
-      '<div class="grid g3"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' · R raté</div></div>' +
-      '<div class="kpi"><div class="k">SL aurait été touché</div><div class="v gain">' + fmtR(be.saved) + '</div><div class="s">' + be.sl + ' trade' + (be.sl > 1 ? 's' : '') + ' · R sauvé</div></div>' +
-      '<div class="kpi"><div class="k">Bilan net</div><div class="v ' + cls(net) + '">' + fmtR(net) + '</div><div class="s">sauvé − raté</div></div></div>' +
+      '<div class="sub">SL déplacé à BE : <b>' + be.n + '</b> trade' + (be.n > 1 ? 's' : '') + ' clôturé' + (be.n > 1 ? 's' : '') + ' → ' +
+      '<b>' + be.closedBe + '</b> touché' + (be.closedBe > 1 ? 's' : '') + ' au BE (' + be.pureBe + ' à 0 R pur, ' + be.partBe + ' partiel + reste à BE' + (be.adjBe ? ', ' + be.adjBe + ' ajusté' + (be.adjBe > 1 ? 's' : '') : '') + ') · ' +
+      '<b>' + be.hitTp + '</b> TP atteint' + (be.hitTp > 1 ? 's' : '') + ' sans toucher le BE · ' +
+      (be.closedOther + be.closedSl) + ' autre' + (be.closedOther + be.closedSl > 1 ? 's' : '') + ' clôture' + (be.closedOther + be.closedSl > 1 ? 's' : '') + '.</div>' +
+      '<div class="grid g3"><div class="kpi"><div class="k">TP serait passé</div><div class="v loss">' + fmtR(be.missed, false) + '</div><div class="s">' + be.tp + ' trade' + (be.tp > 1 ? 's' : '') + ' touché' + (be.tp > 1 ? 's' : '') + ' BE · R raté</div></div>' +
+      '<div class="kpi"><div class="k">SL aurait été touché</div><div class="v gain">' + fmtR(be.saved) + '</div><div class="s">' + be.sl + ' trade' + (be.sl > 1 ? 's' : '') + ' touché' + (be.sl > 1 ? 's' : '') + ' BE · R sauvé</div></div>' +
+      '<div class="kpi"><div class="k">Bilan net (sur BE touchés)</div><div class="v ' + cls(net) + '">' + fmtR(net) + '</div><div class="s">sauvé − raté</div></div></div>' +
       '<div class="bilan">' + (be.tp + be.sl === 0 ? 'Pas encore assez de BE analysés pour établir un bilan.' : net > EPS ? 'Tes mises à BE t\'ont fait gagner <b class="gain">' + fmtR(net) + '</b> au total.' : net < -EPS ? 'Tes mises à BE t\'ont coûté <b class="loss">' + fmtR(-net, false) + '</b> au total.' : 'Tes mises à BE s\'équilibrent.') +
-      '<br><span class="hint">Exclus du calcul : ' + be.verif + ' à vérifier, ' + be.indet + ' indéterminé' + (be.indet > 1 ? 's' : '') + (be.incomplete ? ', ' + be.incomplete + ' sans TP' : '') + '.</span>' +
+      '<br><span class="hint">Exclus du calcul (sur BE touchés) : ' + be.verif + ' à vérifier, ' + be.indet + ' indéterminé' + (be.indet > 1 ? 's' : '') + (be.incomplete ? ', ' + be.incomplete + ' sans TP' : '') + '.</span>' +
       (be.verif ? ' <button class="btn ghost sm" data-a="check-be">Voir les BE à vérifier</button>' : '') + '</div>';
 
     if (reasons.length) {
       h += '<h3 class="h3" style="margin-top:20px">Par raison de la mise à BE</h3>' +
-        '<div class="tbl-wrap"><table><thead><tr><th>Raison</th><th>Trades</th><th>Sortis BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th><th>MFE moy.</th><th>BE posé à</th></tr></thead><tbody>' +
-        reasons.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td><td>' + (r.avgBeR !== null ? '+' + fmt(r.avgBeR) + ' R' : '—') + '</td></tr>').join('') +
+        '<div class="tbl-wrap"><table><thead><tr><th>Raison</th><th>Mis à BE</th><th>TP atteint</th><th>Touchés BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th><th>MFE moy.</th><th>BE posé à</th></tr></thead><tbody>' +
+        reasons.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.hitTp + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td><td>' + (r.avgMfe !== null ? fmt(r.avgMfe) + ' R' : '—') + '</td><td>' + (r.avgBeR !== null ? '+' + fmt(r.avgBeR) + ' R' : '—') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }
     if (byR.length) {
       h += '<h3 class="h3" style="margin-top:20px">Par niveau de R lors de la mise à BE</h3>' +
-        '<div class="tbl-wrap"><table><thead><tr><th>R au BE</th><th>Trades</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th></tr></thead><tbody>' +
-        byR.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td></tr>').join('') +
+        '<div class="tbl-wrap"><table><thead><tr><th>R au BE</th><th>Mis à BE</th><th>TP atteint</th><th>Touchés BE</th><th>SL sauvé</th><th>TP manqué</th><th>% utile</th><th>Bilan net</th></tr></thead><tbody>' +
+        byR.map((r) => '<tr class="' + (r.n < 5 ? 'low' : '') + '"><td>' + esc(r.label) + '</td><td>' + r.n + '</td><td>' + r.hitTp + '</td><td>' + r.closedBe + '</td><td>' + r.sl + '</td><td>' + r.tp + '</td><td>' + fmtPct(r.pctUseful) + '</td><td class="' + cls(r.bilan) + '">' + (r.sl + r.tp ? fmtR(r.bilan) : '—') + '</td></tr>').join('') +
         '</tbody></table></div>';
     }
     h += '</div>';
@@ -766,14 +823,18 @@
     const t = e.target;
     if (t.dataset.accd || t.dataset.accu) { JT.accUI.onInput(t, $('#accPreview')); return; }
     if (!ui.draft) return;
+    let refreshBe = false;
     if (t.dataset.f) {
       const f = t.dataset.f;
       ui.draft[f] = t.type === 'checkbox' ? t.checked : t.value;
       if (f === 'be') return render();
+      if (f === 'en' || f === 'st' || f === 'tp' || f === 'ex' || f === 'beHit') refreshBe = true;
     } else if (t.dataset.pt !== undefined) {
       ui.draft.pt[+t.dataset.pt][t.dataset.k] = t.value;
+      refreshBe = true;
     } else return;
     const p = $('#preview'); if (p) p.innerHTML = previewHtml();
+    if (refreshBe) { const bp = $('#bePost'); if (bp) bp.innerHTML = bePostHtml(); }
   }
   view.addEventListener('input', onField);
   view.addEventListener('change', async (e) => {
@@ -782,7 +843,7 @@
     if (t.dataset.filter) { ui.filt[t.dataset.filter] = t.value; return render(); }
     if (t.dataset.pdate) { ui.period[t.dataset.pdate] = t.value; return render(); }
     if (t.dataset.simopt) { const k = t.dataset.simopt; ui.simOpt[k] = k === 'asset' ? t.value : +t.value; return render(); }
-    if (t.dataset.f === 'be' || t.dataset.f === 'bo' || t.dataset.f === 's' || t.dataset.f === 'pl' || t.dataset.f === 'mo') onField(e);
+    if (t.dataset.f === 'be' || t.dataset.f === 'beHit' || t.dataset.f === 'bo' || t.dataset.f === 's' || t.dataset.f === 'pl' || t.dataset.f === 'mo') onField(e);
     if (t.id === 'fileIn') {
       const files = Array.from(t.files);
       $('#imgBusy').textContent = ' Traitement…';

@@ -220,5 +220,56 @@ const mixStats = c.stats([
 eq('Stats mixtes total = 3.2', mixStats.total, 3.2);
 eq('Stats mixtes avg = 1.0667', Number(mixStats.avg.toFixed(4)), 1.0667);
 eq('Stats mixtes open = 1', mixStats.open, 1);
+// --- Logique BE conditionnelle (décision vs toucher BE vs issue finale) ---
+// 1. TP atteint après mise à BE (même avec un ancien bo='v' ou 'sl' en base) => hitBe false, boRelevant false
+const beTp = c.analyze({ en: 100, st: 99, tp: 103, ex: 103, be: true, bo: 'v' });
+eq('BE -> TP atteint : exitKind tp', beTp.be.exitKind, 'tp');
+eq('BE -> TP atteint : hitBe false', beTp.be.hitBe, false);
+eq('BE -> TP atteint : boRelevant false', beTp.be.boRelevant, false);
+eq('BE -> TP atteint : bo null', beTp.be.bo, null);
+eq('BE -> TP atteint : counted false', beTp.be.counted, false);
+// 2. Clôturé au BE pur sans bo => défaut boRelevant true, bo='v', hitBe true
+const bePureV = c.analyze({ en: 100, st: 99, tp: 103, ex: 100, be: true });
+eq('BE pur sans bo : exitKind be', bePureV.be.exitKind, 'be');
+eq('BE pur sans bo : hitBe true', bePureV.be.hitBe, true);
+eq('BE pur sans bo : boRelevant true', bePureV.be.boRelevant, true);
+eq('BE pur sans bo : bo défaut v', bePureV.be.bo, 'v');
+// 3. Clôture manuelle hors TP / hors 0R : BE non touché par défaut vs BE ajusté touché (beHit: true)
+const beManual = c.analyze({ en: 100, st: 99, tp: 104, ex: 102, be: true, bo: 'tp' });
+eq('BE sortie manuelle : exitKind other', beManual.be.exitKind, 'other');
+eq('BE sortie manuelle : hitBe false', beManual.be.hitBe, false);
+eq('BE sortie manuelle : boRelevant false', beManual.be.boRelevant, false);
+eq('BE sortie manuelle : missed 0', beManual.be.missed, 0);
+const beAdj = c.analyze({ en: 100, st: 99, tp: 104, ex: 100.1, be: true, beHit: true, bo: 'tp' });
+eq('BE ajusté touché : hitBe true', beAdj.be.hitBe, true);
+eq('BE ajusté touché : boRelevant true', beAdj.be.boRelevant, true);
+eq('BE ajusté touché : missed 3.9', beAdj.be.missed, 3.9);
+// 4. Trade ouvert avec BE : boRelevant false, pas compté à vérifier
+const beOpen = c.analyze({ en: 100, st: 99, tp: 103, be: true, bo: 'v' });
+eq('BE ouvert : exitKind open', beOpen.be.exitKind, 'open');
+eq('BE ouvert : boRelevant false', beOpen.be.boRelevant, false);
+// 5. beReport & beByReason séparent mis à BE, TP atteints, et BE touchés uniquement pour les stats après BE
+const rep = c.beReport([
+  { id: '1', d: '2026-01-01', en: 100, st: 99, tp: 103, ex: 103, be: true, bo: 'v', mo: 'Impulsion' }, // TP atteint -> ne doit PAS polluer verif!
+  { id: '2', d: '2026-01-02', en: 100, st: 99, tp: 103, ex: 100, be: true, bo: 'tp', mo: 'Impulsion' }, // Touché BE, TP passé (-3R)
+  { id: '3', d: '2026-01-03', en: 100, st: 99, tp: 103, ex: 100, be: true, bo: 'sl', mo: 'Zone' }, // Touché BE, SL sauvé (+1R)
+  { id: '4', d: '2026-01-04', en: 100, st: 99, tp: 103, ex: 101.5, be: true, mo: 'Impulsion' }, // Autre clôture manuelle (BE non touché)
+]);
+eq('beReport total mis à BE = 4', rep.n, 4);
+eq('beReport hitTp = 1', rep.hitTp, 1);
+eq('beReport closedBe = 2', rep.closedBe, 2);
+eq('beReport closedOther = 1', rep.closedOther, 1);
+eq('beReport verif = 0 (TP exclu!)', rep.verif, 0);
+eq('beReport missed = 3', rep.missed, 3);
+eq('beReport saved = 1', rep.saved, 1);
+const br = an.beByReason([
+  { id: '1', d: '2026-01-01', en: 100, st: 99, tp: 103, ex: 103, be: true, bo: 'v', mo: 'Impulsion' },
+  { id: '2', d: '2026-01-02', en: 100, st: 99, tp: 103, ex: 100, be: true, bo: 'tp', mo: 'Impulsion' },
+]);
+const imp = br.find((x) => x.label === 'Impulsion');
+eq('beByReason Impulsion n=2', imp.n, 2);
+eq('beByReason Impulsion hitTp=1', imp.hitTp, 1);
+eq('beByReason Impulsion closedBe=1', imp.closedBe, 1);
+eq('beByReason Impulsion verif=0', imp.verif, 0);
 document.getElementById('o').textContent = out.join('\n') + '\n\nRESULT: ' + (fail ? fail + ' ECHEC(S)' : 'TOUS LES TESTS PASSENT');
 </script>

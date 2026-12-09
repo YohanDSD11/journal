@@ -36,7 +36,7 @@
         c: confs.filter(() => r() < 0.5), pl: r() < 0.75, im: [], nt: '', demo: true,
       };
       if (!t.c.length) t.c = [confs[0]];
-      if (k < 0.38) t.ex = t.tp;                                  // TP atteint
+      if (k < 0.38) { t.ex = t.tp; if (k < 0.14) t.be = true; }        // TP atteint (dont certains avec SL mis à BE)
       else if (k < 0.62) t.ex = t.st;                              // SL
       else if (k < 0.8) { t.be = true; t.ex = t.en; t.bo = ['tp', 'sl', 'v', 'i'][Math.floor(r() * 4)]; }
       else if (k < 0.92) { t.pt = [{ p: 50, x: px(1) }]; t.ex = r() < 0.5 ? t.tp : t.en; }

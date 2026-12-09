@@ -76,16 +76,38 @@
     // Potentiel max attribuable à la partie restante seule
     out.rRestMfe = out.mfe !== null ? rest * out.mfe : null;
     out.rTotalMfeWithPartials = out.mfe !== null ? rPart + out.rRestMfe : null;
-    // Analyse BE : distingue la décision (SL déplacé à BE) de la sortie effective à BE
+    // Analyse BE : sépare le déplacement à BE (t.be), le toucher réel (hitBe) et l'issue finale (exitKind)
     out.be = null;
     if (t.be) {
-      const be = { bo: t.bo || 'v', missed: 0, saved: 0, counted: false, beR: out.beR, outcome: 'open', closedAtBe: false };
+      let exitKind = 'open';
       if (out.closed) {
         const restAtBe = rest > 1e-9 && ex !== null && Math.abs(out.rExitPrice) <= EPS;
-        if (!pts.length && Math.abs(out.rReal) <= EPS) be.outcome = 'be_pure';
-        else if (pts.length && restAtBe) be.outcome = 'be_partial';
-        else be.outcome = 'continued';
-        be.closedAtBe = be.outcome === 'be_pure' || be.outcome === 'be_partial';
+        const restAtTp = out.rTp !== null && rest > 1e-9 && ex !== null && out.rExitPrice >= out.rTp - EPS;
+        const restAtSl = rest > 1e-9 && ex !== null && (out.rExitPrice <= -1 + EPS || out.rExitPrice < -0.25);
+        const partialHitTp = rest <= 1e-9 && out.rTp !== null && parts.some((q) => q.rPrice >= out.rTp - EPS);
+        if (restAtBe) exitKind = 'be';
+        else if (restAtTp || partialHitTp) exitKind = 'tp';
+        else if (rest <= 1e-9) exitKind = 'partial_full';
+        else if (restAtSl) exitKind = 'sl';
+        else exitKind = 'other';
+      }
+      const hitBe = exitKind === 'be' || (exitKind === 'other' && t.beHit === true);
+      const boRelevant = out.closed && hitBe;
+      const outcome = !out.closed ? 'open' : hitBe ? (pts.length ? 'be_partial' : 'be_pure') : 'continued';
+      const be = {
+        moved: true,
+        exitKind,
+        hitBe,
+        boRelevant,
+        bo: boRelevant ? (t.bo || 'v') : null,
+        missed: 0,
+        saved: 0,
+        counted: false,
+        beR: out.beR,
+        outcome,
+        closedAtBe: hitBe,
+      };
+      if (boRelevant) {
         if (be.bo === 'tp' && out.rTp !== null) {
           be.missed = rPart + rest * out.rTp - out.rReal;
           be.counted = true;
@@ -139,19 +161,29 @@
 
   /* Bilan global des BE */
   function beReport(trades) {
-    const r = { n: 0, closedBe: 0, pureBe: 0, partBe: 0, contBe: 0, verif: 0, tp: 0, sl: 0, indet: 0, missed: 0, saved: 0, bilan: 0, incomplete: 0 };
+    const r = { n: 0, closedBe: 0, pureBe: 0, partBe: 0, adjBe: 0, contBe: 0, hitTp: 0, closedSl: 0, closedOther: 0, verif: 0, tp: 0, sl: 0, indet: 0, missed: 0, saved: 0, bilan: 0, incomplete: 0 };
     trades.forEach((t) => {
       const a = analyze(t);
       if (!a.valid || !a.closed || !a.be) return;
       r.n++;
-      if (a.be.outcome === 'be_pure') { r.pureBe++; r.closedBe++; }
-      else if (a.be.outcome === 'be_partial') { r.partBe++; r.closedBe++; }
-      else r.contBe++;
-      const bo = a.be.bo;
-      if (bo === 'v') r.verif++;
-      else if (bo === 'i') r.indet++;
-      else if (bo === 'tp') { if (a.be.counted) { r.tp++; r.missed += a.be.missed; } else r.incomplete++; }
-      else if (bo === 'sl') { r.sl++; r.saved += a.be.saved; }
+      if (a.be.exitKind === 'tp') r.hitTp++;
+      else if (a.be.exitKind === 'sl') r.closedSl++;
+      else if (!a.be.hitBe) r.closedOther++;
+      if (a.be.hitBe) {
+        r.closedBe++;
+        if (a.be.outcome === 'be_partial') r.partBe++;
+        else if (a.be.exitKind === 'be') r.pureBe++;
+        else r.adjBe++;
+      } else {
+        r.contBe++;
+      }
+      if (a.be.boRelevant) {
+        const bo = a.be.bo;
+        if (bo === 'v') r.verif++;
+        else if (bo === 'i') r.indet++;
+        else if (bo === 'tp') { if (a.be.counted) { r.tp++; r.missed += a.be.missed; } else r.incomplete++; }
+        else if (bo === 'sl') { r.sl++; r.saved += a.be.saved; }
+      }
     });
     r.bilan = r.saved - r.missed;
     return r;

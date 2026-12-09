@@ -44,7 +44,9 @@
     return {
       id: t.id || uid(), d: t.d || '', h: t.h || '', s: t.s || '',
       en: t.en, st: t.st, tp: t.tp === undefined ? null : t.tp, ex: t.ex === undefined ? null : t.ex,
-      pt: Array.isArray(t.pt) ? t.pt : [], be: !!t.be, bo: t.be ? t.bo || 'v' : null,
+      pt: Array.isArray(t.pt) ? t.pt : [], be: !!t.be,
+      beHit: t.be ? (t.beHit === true ? true : t.beHit === false ? false : null) : null,
+      bo: t.be && t.bo ? t.bo : null,
       c: Array.isArray(t.c) ? t.c : [], pl: t.pl === true ? true : t.pl === false ? false : null,
       im: Array.isArray(t.im) ? t.im : [], nt: t.nt || '', demo: !!t.demo, ua: t.ua || 0,
       // Décision de mise à BE et potentiel objectif (jamais comptés dans le R réalisé)
