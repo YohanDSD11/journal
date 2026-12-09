@@ -96,4 +96,5 @@ Clic droit sur `outils/serveur-local.ps1` → **Exécuter avec PowerShell**, pui
 | « Impossible de joindre Supabase » | Adresse du projet incorrecte (pas de `/rest/v1/`, doit commencer par `https://`). |
 | « E-mail ou mot de passe incorrect » | Mauvais identifiants, ou « Confirm email » encore activé et l'e-mail non confirmé. |
 | Erreur de synchronisation « relation items does not exist » | Le script `supabase-setup.sql` n'a pas été exécuté. |
+| Erreur « permission denied for table items » | Les droits d'accès manquent : réexécute `supabase-setup.sql` (il contient les lignes `grant …`), puis clique sur « Synchroniser maintenant ». |
 | L'application ne se met pas à jour | Ferme-la complètement et rouvre-la ; attends 2 minutes après l'envoi sur GitHub. |
