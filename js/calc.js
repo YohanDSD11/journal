@@ -44,6 +44,12 @@
       out.rReal = rPart + (ex !== null ? rest * rOf(t, ex) : 0);
       out.res = out.rReal > EPS ? 'win' : out.rReal < -EPS ? 'loss' : 'zero';
     }
+    // Potentiel non réalisé (jamais ajouté au R réalisé)
+    out.mfe = num(t.mfe);
+    out.rp = num(t.rp);
+    // R manqué au pic = R max − gain encaissé (une perte ne compte pas : base 0)
+    out.missedPeak = out.closed && out.mfe !== null ? Math.max(0, out.mfe - Math.max(0, out.rReal)) : null;
+    out.missedEst = out.closed && out.rp !== null ? Math.max(0, out.rp - Math.max(0, out.rReal)) : null;
     // Analyse BE
     out.be = null;
     if (t.be) {
@@ -117,6 +123,62 @@
     return r;
   }
 
+  /* ---------- Potentiel non réalisé (MFE) ---------- */
+  const LEVELS = [1, 1.5, 2, 2.5, 3, 4, 5];
+  const SIM_LEVELS = [1, 1.5, 2, 2.5, 3, 4];
+
+  // Trades clôturés dont le R max (MFE) est renseigné
+  function withMfe(trades) {
+    return sorted(trades).map((t) => ({ t, a: analyze(t) })).filter((x) => x.a.valid && x.a.closed && x.a.mfe !== null);
+  }
+  function potential(trades) {
+    const rows = withMfe(trades);
+    const be = rows.filter((x) => x.t.be);
+    const sum = (l) => l.reduce((s, x) => s + x.a.missedPeak, 0);
+    return {
+      n: rows.length, missed: sum(rows), nBE: be.length, missedBE: sum(be),
+      avgMfe: rows.length ? rows.reduce((s, x) => s + x.a.mfe, 0) / rows.length : null,
+      est: rows.filter((x) => x.a.missedEst !== null).reduce((s, x) => s + x.a.missedEst, 0),
+      nEst: rows.filter((x) => x.a.missedEst !== null).length,
+      rows,
+    };
+  }
+  // Pour chaque seuil : combien de trades l'ont atteint, et combien ont fini à 0 R ou moins
+  function thresholds(trades) {
+    const rows = withMfe(trades);
+    return LEVELS.map((k) => {
+      const hit = rows.filter((x) => x.a.mfe >= k - 1e-9);
+      return {
+        k, n: hit.length, pct: rows.length ? hit.length / rows.length : null,
+        back: hit.filter((x) => x.a.rReal <= EPS).length,
+        backBE: hit.filter((x) => x.t.be && x.a.rReal <= EPS).length,
+      };
+    });
+  }
+  function statsFromR(rs) {
+    let cum = 0, peak = 0, dd = 0, gw = 0, gl = 0, wins = 0;
+    rs.forEach((r) => {
+      cum += r; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum);
+      if (r > EPS) { wins++; gw += r; } else if (r < -EPS) gl += -r;
+    });
+    const n = rs.length;
+    return { n, total: cum, avg: n ? cum / n : null, wr: n ? wins / n : null, pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null, dd };
+  }
+  /* Simulation : « partiel de f (0-1) de la position à +k R » quand le prix y est allé.
+     Hypothèse : le reste de la position finit comme le trade réel.
+     Les trades qui ont déjà un vrai partiel sont exclus (sinon double comptage). */
+  function simulate(trades, f) {
+    const all = withMfe(trades);
+    const sample = all.filter((x) => (x.t.pt || []).filter((q) => num(q.p) !== null).length === 0);
+    const real = sample.map((x) => x.a.rReal);
+    const rows = [{ label: 'Gestion réelle (sans partiel)', k: null, s: statsFromR(real) }];
+    SIM_LEVELS.forEach((k) => {
+      const rs = sample.map((x) => (x.a.mfe >= k - 1e-9 ? f * k + (1 - f) * x.a.rReal : x.a.rReal));
+      rows.push({ label: 'Partiel ' + Math.round(f * 100) + ' % à +' + String(k).replace('.', ',') + ' R', k, s: statsFromR(rs) });
+    });
+    return { rows, n: sample.length, excluded: all.length - sample.length };
+  }
+
   /* Formatage français */
   function fmt(n, d) {
     if (n === null || n === undefined || !isFinite(n)) return '—';
@@ -134,5 +196,5 @@
     return n === null ? '—' : String(n).replace('.', ',');
   }
 
-  JT.calc = { EPS, num, valid, dir, rOf, partialsPct, analyze, sorted, stats, beReport, fmt, fmtR, fmtPct, fmtPrice };
+  JT.calc = { EPS, num, valid, dir, rOf, partialsPct, analyze, sorted, stats, beReport, potential, thresholds, simulate, statsFromR, LEVELS, SIM_LEVELS, fmt, fmtR, fmtPct, fmtPrice };
 })();
