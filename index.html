@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Montserrat:wght@400;500;600;700&family=Pinyon+Script&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=1.1.1">
 </head>
 <body>
 <header class="top">
@@ -33,14 +33,27 @@
 <div id="lb" class="lb hidden"><button class="close" aria-label="Fermer">✕</button><img alt="Capture"></div>
 
 <script src="config.js"></script>
-<script src="js/calc.js"></script>
-<script src="js/store.js"></script>
-<script src="js/sync.js"></script>
-<script src="js/demo.js"></script>
-<script src="js/app.js"></script>
+<script src="js/calc.js?v=1.1.1"></script>
+<script src="js/store.js?v=1.1.1"></script>
+<script src="js/sync.js?v=1.1.1"></script>
+<script src="js/demo.js?v=1.1.1"></script>
+<script src="js/app.js?v=1.1.1"></script>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => {
+    const had = !!navigator.serviceWorker.controller;
+    let rel = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // Recharge une fois au démarrage si une nouvelle version vient de prendre le relais (hors saisie en cours)
+      if (had && !rel && performance.now() < 15000 && location.hash !== '#add') {
+        rel = true;
+        location.reload();
+      }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
+  });
 }
 </script>
 </body>
